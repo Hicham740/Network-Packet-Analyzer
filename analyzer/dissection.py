@@ -30,7 +30,7 @@ def dissect_packet(packet):
     if udp_info:
         packet_info["udp"] = udp_info
 
-    # Analyze ICMP layer
+    
     icmp_info = analyze_icmp(packet)
     if icmp_info:
         packet_info["icmp"] = icmp_info
