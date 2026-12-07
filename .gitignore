@@ -104,7 +104,7 @@ Thumbs.db
 ehthumbs.db
 desktop.ini
 
-/test*
-/*txt
+test*
+*txt
 
 /captures 
