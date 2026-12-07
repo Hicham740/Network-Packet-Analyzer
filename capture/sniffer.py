@@ -1,17 +1,16 @@
-from scapy.all import sniff 
 
-def handle_packet(packet):
-    print(packet.summary())
+from scapy.all import sniff
 
-def start_capture(interface):
-    print(f"[*] starting capture on {interface}...")
+
+def start_capture(interface, packet_handler, count=10):
+    print(f"\n[*] Starting capture on {interface}...")
+    print("[*] Waiting for packets...\n")
 
     sniff(
         iface=interface,
-        prn= handle_packet,
-        count=10,
+        prn=packet_handler,
+        count=count,
         store=False
-
     )
 
-    print("[*] capture completed")
+    print("\n[*] Capture completed.")

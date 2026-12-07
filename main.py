@@ -1,5 +1,34 @@
-from capture.sniffer  import start_capture
 
-if __name__=="__main__" :
-    interface=input("enter the network interface :")
-    start_capture(interface)
+from capture.sniffer import start_capture
+from analyzer.dissection import dissect_packet
+from analyzer.display import display_packet
+
+
+packet_count = 0
+
+
+def handle_packet(packet):
+    global packet_count
+
+    packet_count += 1
+
+    # Analyze the captured packet
+    packet_info = dissect_packet(packet)
+
+    # Display the extracted information
+    display_packet(packet_count, packet_info)
+
+
+if __name__ == "__main__":
+
+    print("=" * 50)
+    print("       NETWORK PACKET ANALYZER")
+    print("=" * 50)
+
+    interface = input("\nEnter network interface: ")
+
+    start_capture(
+        interface=interface,
+        packet_handler=handle_packet,
+        count=10
+    )
