@@ -152,6 +152,63 @@ class DetectionConfig:
     # pruned first, then the oldest, once this many keys are remembered.
     alert_max_dedup_entries: int = 4096
 
+    # ------------------------------------------------------------------
+    # Machine-learning anomaly detection (detection/ml/)
+    # ------------------------------------------------------------------
+    # Isolation Forest over per-window traffic features (packet rate, sizes,
+    # protocol counts, unique ports, SYN rate...).  It runs *alongside* the
+    # four rules and only ever says "unusual", never names a specific attack.
+    # Disabled by default: there is no model until an operator collects
+    # normal traffic and trains one (see detection/ml/README instructions in
+    # collect_data.py / train_model.py docstrings).  Enabling it with no
+    # model file present is safe -- the detector simply stays silent.
+
+    # Master switch.  False = ML detector not even constructed by the engine.
+    ml_enabled: bool = False
+    # Where the trained model bundle (joblib) is loaded from, and where
+    # train_model.py writes it.  Relative to the backend's working directory.
+    ml_model_path: str = "Backend/detection/ml/isolation_forest.joblib"
+    # CSV of *assumed-normal* feature windows used for training.  Written by
+    # collect_data.py; the label column records that normalcy is an operator
+    # assumption about the collection period, not ground truth.
+    ml_dataset_path: str = "Backend/detection/ml/dataset/normal_traffic.csv"
+    # Tumbling aggregation window: packets are grouped into this many
+    # seconds of traffic before one prediction is made.  10s mirrors the
+    # rule windows and keeps a prediction cheap (one per window, not one
+    # per packet).
+    ml_prediction_window_seconds: float = 10.0
+    # Isolation Forest contamination: the expected fraction of anomalies in
+    # the training data.  0.05 tells the model "about 5% of my normal
+    # training windows may themselves be odd; fit the core 95%".  It sets
+    # the decision threshold via a quantile of training scores.
+    ml_contamination: float = 0.05
+    # Extra gate on top of the model's own predict(): an alert fires only
+    # when anomaly_score (= -decision_function, higher = stranger) reaches
+    # this value.  0.0 reproduces the model's built-in threshold exactly.
+    ml_anomaly_threshold: float = 0.0
+    # Training refuses fewer windows than this: Isolation Forest on a
+    # handful of windows learns nothing meaningful.  100 windows at 10s is
+    # ~17 minutes of normal traffic -- a sane minimum baseline.
+    ml_min_training_samples: int = 100
+    # Colab-exported artifact set (see ML/README.md).  When
+    # ml_feature_config_path exists and its feature list matches the
+    # canonical flow schema exactly, the detector runs in FLOW mode
+    # (per-flow records from flow_aggregator.py); otherwise it falls back
+    # to the legacy window-feature bundles from local training.
+    ml_feature_config_path: str = "Backend/detection/ml/feature_config.json"
+    ml_preprocessing_path: str = "Backend/detection/ml/preprocessing_pipeline.joblib"
+    # "flow_completion" is currently the only supported prediction policy:
+    # predict when a flow completes (FIN/RST/timeout), never per packet.
+    ml_prediction_policy: str = "flow_completion"
+    # Flow aggregator bounds (mirrors the rule detectors' memory caps):
+    # idle flows expire after 15s without a packet, long flows are cut at
+    # 5 minutes, and at most 4096 flows are tracked at once (oldest
+    # finished+emitted first).  Expiry is swept every 512 packets.
+    ml_flow_inactive_timeout_seconds: float = 15.0
+    ml_flow_active_timeout_seconds: float = 300.0
+    ml_flow_max_tracked: int = 4096
+    ml_flow_sweep_interval_packets: int = 512
+
 
 # The single production configuration.  CaptureManager builds its engine
 # from this object; tests construct their own with dataclasses.replace().

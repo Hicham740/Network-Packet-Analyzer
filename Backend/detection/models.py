@@ -38,6 +38,10 @@ class ThreatType(str, Enum):
     SYN_FLOOD = "syn_flood"
     ARP_SPOOFING = "arp_spoofing"
     TRAFFIC_SPIKE = "traffic_spike"
+    # Added by the ML extension: "traffic in this window did not look like
+    # the learned normal".  Deliberately generic -- an anomaly is not
+    # identified as any specific attack above.
+    ML_ANOMALY = "ml_anomaly"
 
 
 class Severity(str, Enum):

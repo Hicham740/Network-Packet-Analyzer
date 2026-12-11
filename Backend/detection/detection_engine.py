@@ -60,6 +60,7 @@ class DetectionEngine:
         rules: list | None = None,
         *,
         config: DetectionConfig | None = None,
+        ml_detector=None,
     ) -> None:
         self.config = config or DEFAULT_CONFIG
         if alert_manager is not None:
@@ -74,6 +75,23 @@ class DetectionEngine:
                 max_dedup_entries=self.config.alert_max_dedup_entries,
             )
         self.rules = rules if rules is not None else self._default_rules(self.config)
+
+        # Optional ML anomaly detector, constructed only when explicitly
+        # injected or enabled in config.  Construction failures (missing
+        # model/sklearn) must never break the rule engine -- they degrade
+        # to "ML silent", logged once at startup.
+        if ml_detector is not None:
+            self.ml_detector = ml_detector
+        elif self.config.ml_enabled:
+            try:
+                from detection.ml.detector import MLAnomalyDetector
+
+                self.ml_detector = MLAnomalyDetector(self.config)
+            except Exception:  # pragma: no cover - defensive by design
+                logger.exception("ML detector unavailable; continuing with rules only")
+                self.ml_detector = None
+        else:
+            self.ml_detector = None
 
     @staticmethod
     def _default_rules(config: DetectionConfig) -> list:
@@ -122,6 +140,24 @@ class DetectionEngine:
                 stored = self.alert_manager.add(item)
                 if stored is not None:
                     emitted.append(stored)
+
+        # ML anomaly detector (optional, alongside -- never instead of --
+        # the rules).  It aggregates by window internally, so most packets
+        # return None instantly; prediction happens once per window.  Same
+        # failure isolation as the rules: ML trouble must never stop capture.
+        if self.ml_detector is not None:
+            try:
+                candidate = self.ml_detector.check(packet)
+            except Exception:  # pragma: no cover - defensive by design
+                logger.exception("ML anomaly detector failed; continuing capture")
+                candidate = None
+            if candidate is not None:
+                candidates = candidate if isinstance(candidate, list) else [candidate]
+                for item in candidates:
+                    stored = self.alert_manager.add(item)
+                    if stored is not None:
+                        emitted.append(stored)
+
         return emitted
 
     # ------------------------------------------------------------------
@@ -133,6 +169,8 @@ class DetectionEngine:
 
         for rule in self.rules:
             rule.reset()
+        if self.ml_detector is not None:
+            self.ml_detector.reset()
         self.alert_manager.clear()
 
     # ------------------------------------------------------------------

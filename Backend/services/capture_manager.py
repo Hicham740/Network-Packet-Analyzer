@@ -79,6 +79,47 @@ _PCAP_MAGICS = {
 }
 
 
+def _ml_config_from_env():
+    """Detection config with optional ML env overrides (startup-time only).
+
+    ``NPA_ML_ENABLED=1`` enables ML detection; ``NPA_ML_MODEL_PATH`` and
+    ``NPA_ML_DATASET_PATH`` override the paths from detection/config.py.
+    Without them the shipped defaults apply (ML disabled).  Reading env
+    here -- once, at manager construction -- matches how the rest of the
+    backend treats configuration (restart to change), and keeps the
+    capture hot path free of environment lookups.
+    """
+
+    from dataclasses import replace
+
+    enabled = os.environ.get("NPA_ML_ENABLED", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    has_path_override = any(
+        os.environ.get(name)
+        for name in (
+            "NPA_ML_MODEL_PATH",
+            "NPA_ML_FEATURE_CONFIG_PATH",
+            "NPA_ML_PREPROCESSING_PATH",
+        )
+    )
+    if not enabled and not has_path_override:
+        return DEFAULT_CONFIG
+    return replace(
+        DEFAULT_CONFIG,
+        ml_enabled=enabled or DEFAULT_CONFIG.ml_enabled,
+        ml_model_path=os.environ.get("NPA_ML_MODEL_PATH") or DEFAULT_CONFIG.ml_model_path,
+        ml_feature_config_path=os.environ.get("NPA_ML_FEATURE_CONFIG_PATH")
+        or DEFAULT_CONFIG.ml_feature_config_path,
+        ml_preprocessing_path=os.environ.get("NPA_ML_PREPROCESSING_PATH")
+        or DEFAULT_CONFIG.ml_preprocessing_path,
+        ml_dataset_path=os.environ.get("NPA_ML_DATASET_PATH")
+        or DEFAULT_CONFIG.ml_dataset_path,
+    )
+
+
 def _has_cap_net_raw() -> bool:
     """Best-effort check for ``CAP_NET_RAW`` in the current process."""
 
@@ -276,7 +317,12 @@ class CaptureManager:
         # alerts always belong to the current capture.  Thresholds come
         # from detection/config.py (DEFAULT_CONFIG) -- edit that file and
         # restart the backend to retune detection.
-        self._detection_engine = DetectionEngine(config=DEFAULT_CONFIG)
+        #
+        # ML is opt-in via environment so an operator can enable a trained
+        # model without editing code:
+        #   NPA_ML_ENABLED=1 NPA_ML_MODEL_PATH=/path/to/model.joblib
+        # (values are read once at startup, like the config file itself).
+        self._detection_engine = DetectionEngine(config=_ml_config_from_env())
 
         self._started_at: float | None = None
         self._stopped_at: float | None = None
