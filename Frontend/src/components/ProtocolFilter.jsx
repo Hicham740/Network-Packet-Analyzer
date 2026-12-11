@@ -1,4 +1,4 @@
-const PROTOCOL_OPTIONS = ["ALL", "TCP", "UDP", "ICMP", "DNS", "ARP"];
+const PROTOCOL_OPTIONS = ["ALL", "IP", "TCP", "UDP", "ICMP", "DNS", "ARP"];
 
 export default function ProtocolFilter({
   value,

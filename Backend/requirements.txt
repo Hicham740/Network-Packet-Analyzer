@@ -1,0 +1,8 @@
+# Runtime dependencies
+fastapi>=0.115
+uvicorn[standard]>=0.30
+scapy>=2.6
+
+# Development / test dependencies (used by Backend/test_api.py)
+httpx>=0.27
+pytest>=8

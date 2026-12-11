@@ -15,6 +15,9 @@ import {
 import { TRACKED_PROTOCOLS } from "../utils/format";
 
 const MAX_BUFFER = 5000;
+// Alerts are capped at 1000 by the backend store as well; mirroring that
+// cap here keeps browser memory bounded on very noisy captures.
+const MAX_ALERTS = 1000;
 const STORAGE_KEYS = {
   interface: "npa.interface",
   protocol: "npa.protocol",
@@ -129,6 +132,13 @@ export function CaptureProvider({ children }) {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState(null);
 
+  // Threat-detection alerts (newest first).  Loaded via REST at boot and by
+  // polling, merged live from WebSocket "alert" events.
+  const [alerts, setAlerts] = useState([]);
+  const [alertsLoading, setAlertsLoading] = useState(true);
+  const [alertsError, setAlertsError] = useState(null);
+  const [clearingAlerts, setClearingAlerts] = useState(false);
+
   const [actionError, setActionError] = useState(null);
   const [actionNotice, setActionNotice] = useState(null);
 
@@ -139,6 +149,7 @@ export function CaptureProvider({ children }) {
   const [nowTick, setNowTick] = useState(Date.now());
 
   const packetsRef = useRef([]);
+  const alertsRef = useRef([]);
   const lastIdRef = useRef(0);
   const totalCapturedRef = useRef(0);
   const statsRef = useRef(emptyStats());
@@ -160,6 +171,7 @@ export function CaptureProvider({ children }) {
     if (!next) return;
     statusRef.current = next;
     setStatus(next);
+    if (next.buffered !== undefined) setBuffered(next.buffered);
   }, []);
 
   const applyStats = useCallback((next, elapsedHint) => {
@@ -167,6 +179,11 @@ export function CaptureProvider({ children }) {
     const previous = statsRef.current;
     statsRef.current = next;
     setStats(next);
+
+    // The backend retains every accepted frame for the session, so the server
+    // buffer matches the statistics total even when packets arrive only over
+    // the WebSocket.
+    setBuffered(next.totalPackets);
 
     if (next.totalPackets < previous.totalPackets && !next.series?.length) {
       seriesRef.current = [];
@@ -205,6 +222,7 @@ export function CaptureProvider({ children }) {
   const resetSession = useCallback(
     (nextStatus = emptyStatus()) => {
       packetsRef.current = [];
+      alertsRef.current = [];
       lastIdRef.current = 0;
       totalCapturedRef.current = 0;
       statsRef.current = emptyStats();
@@ -212,6 +230,7 @@ export function CaptureProvider({ children }) {
       detailRequestRef.current += 1;
 
       setPackets([]);
+      setAlerts([]);
       setTotalCaptured(0);
       setBuffered(0);
       setStats(emptyStats());
@@ -265,6 +284,76 @@ export function CaptureProvider({ children }) {
     }
   }, [setCapturedTotal]);
 
+  /* ---------------------------------------------------------------- */
+  /* Threat-detection alerts                                           */
+  /* ---------------------------------------------------------------- */
+
+  // Merge alerts into the store, newest first, deduplicated by id.
+  // Deduplication matters because the same alert can arrive twice: once as
+  // a live WebSocket push and once in the next REST poll (or only in the
+  // poll, if the socket was down).  Alert ids are sequential on the
+  // backend, so sorting by descending id == chronological newest-first.
+  //
+  // `replace: true` is used for authoritative REST fetches (boot/poll):
+  // the fetched list is the backend's full current store, so alerts that
+  // were cleared elsewhere disappear instead of lingering forever.
+  const applyAlerts = useCallback((incoming, { replace = false } = {}) => {
+    const list = Array.isArray(incoming) ? incoming : incoming?.alerts || [];
+    const byId = new Map();
+
+    if (!replace) {
+      for (const existing of alertsRef.current) byId.set(String(existing.id), existing);
+    }
+    for (const alert of list) {
+      if (alert) byId.set(String(alert.id), alert);
+    }
+
+    const next = [...byId.values()]
+      .sort((a, b) => Number(b.id) - Number(a.id))
+      .slice(0, MAX_ALERTS);
+    alertsRef.current = next;
+    setAlerts(next);
+  }, []);
+
+  // Load the backend's current alert store.  Failures are reported through
+  // alertsError (page-level strip) rather than failing the whole app boot:
+  // capture itself must keep working when only this endpoint is broken.
+  const fetchAlerts = useCallback(
+    async (params = {}) => {
+      setAlertsLoading(true);
+      try {
+        const result = await api.getAlerts({ limit: MAX_ALERTS, ...params });
+        applyAlerts(result.alerts, { replace: true });
+        setAlertsError(null);
+        return true;
+      } catch (error) {
+        setAlertsError(error?.message || "Unable to load alerts.");
+        return false;
+      } finally {
+        setAlertsLoading(false);
+      }
+    },
+    [applyAlerts],
+  );
+
+  const clearAlerts = useCallback(async () => {
+    setClearingAlerts(true);
+    setActionError(null);
+    try {
+      await api.clearAlerts();
+      alertsRef.current = [];
+      setAlerts([]);
+      setAlertsError(null);
+      setActionNotice("All detection alerts cleared.");
+      return true;
+    } catch (error) {
+      setActionError(error?.message || "Unable to clear alerts.");
+      return false;
+    } finally {
+      setClearingAlerts(false);
+    }
+  }, []);
+
   const handleServerMessage = useCallback(
     (raw) => {
       const message = normaliseSocketMessage(raw);
@@ -277,6 +366,20 @@ export function CaptureProvider({ children }) {
 
       if (message.type === "error") {
         setActionError(message.message);
+        return;
+      }
+
+      // Live detection alert: merge (dedup by id handles the REST poll
+      // delivering the same alert a moment later).
+      if (message.type === "alert" && message.alert) {
+        applyAlerts([message.alert]);
+        return;
+      }
+
+      // Alerts were cleared via the API (possibly by another client).
+      if (message.type === "alerts_cleared") {
+        alertsRef.current = [];
+        setAlerts([]);
         return;
       }
 
@@ -296,8 +399,9 @@ export function CaptureProvider({ children }) {
         applyStats(message.stats, message.status?.elapsed ?? statusRef.current.elapsed);
       }
       if (message.packets) applyPackets(message.packets);
+      if (message.alerts) applyAlerts(message.alerts.alerts);
     },
-    [applyPackets, applyStats, applyStatus, resetSession],
+    [applyAlerts, applyPackets, applyStats, applyStatus, resetSession],
   );
 
   /* ---------------------------------------------------------------- */
@@ -324,11 +428,13 @@ export function CaptureProvider({ children }) {
         setConnection("polling");
         applyStatus(statusResult);
 
-        const [interfaceResult, statsResult, packetResult] = await Promise.allSettled([
-          api.getInterfaces(),
-          api.getStats(),
-          api.getPackets({ limit: 500 }),
-        ]);
+        const [interfaceResult, statsResult, packetResult, alertResult] =
+          await Promise.allSettled([
+            api.getInterfaces(),
+            api.getStats(),
+            api.getPackets({ limit: 500 }),
+            api.getAlerts({ limit: MAX_ALERTS }),
+          ]);
 
         if (cancelled) return;
 
@@ -350,6 +456,18 @@ export function CaptureProvider({ children }) {
           applyPackets(result);
         }
 
+        // Alerts load alongside everything else, but a failure here only
+        // sets the alerts-page error -- boot itself already succeeded.
+        if (alertResult.status === "fulfilled") {
+          applyAlerts(alertResult.value.alerts, { replace: true });
+          setAlertsError(null);
+        } else {
+          setAlertsError(
+            alertResult.reason?.message || "Unable to load alerts.",
+          );
+        }
+        setAlertsLoading(false);
+
         setInterfacesLoading(false);
         setLoading(false);
       } catch (error) {
@@ -367,6 +485,10 @@ export function CaptureProvider({ children }) {
         setInterfaces([]);
         setInterfacesError(null);
         setInterfacesLoading(false);
+        setAlerts([]);
+        alertsRef.current = [];
+        setAlertsError(reason || "Capture service is unreachable.");
+        setAlertsLoading(false);
         setLoading(false);
       }
     };
@@ -377,6 +499,7 @@ export function CaptureProvider({ children }) {
       cancelled = true;
     };
   }, [
+    applyAlerts,
     applyPackets,
     applyStats,
     applyStatus,
@@ -423,6 +546,22 @@ export function CaptureProvider({ children }) {
             });
             if (closed) return;
             applyPackets(fresh);
+          }
+        }
+
+        // Alerts REST fallback: every poll replaces the list with the
+        // backend's authoritative store.  This covers alerts that arrived
+        // while the WebSocket was down, and propagates deletions (clear)
+        // made by other clients.  Failures here are non-fatal: the packet
+        // pipeline above already succeeded, and WS pushes keep working.
+        try {
+          const alertResult = await api.getAlerts({ limit: MAX_ALERTS });
+          if (closed) return;
+          applyAlerts(alertResult.alerts, { replace: true });
+          setAlertsError(null);
+        } catch (error) {
+          if (!closed) {
+            setAlertsError(error?.message || "Unable to load alerts.");
           }
         }
 
@@ -490,7 +629,7 @@ export function CaptureProvider({ children }) {
         }
       }
     };
-  }, [applyPackets, applyStats, applyStatus, handleServerMessage, mode, resetSession]);
+  }, [applyAlerts, applyPackets, applyStats, applyStatus, handleServerMessage, mode, resetSession]);
 
   /* ---------------------------------------------------------------- */
   /* Clock + interface selection                                       */
@@ -556,6 +695,11 @@ export function CaptureProvider({ children }) {
         return false;
       }
 
+      if (statusRef.current.state === "capturing") {
+        setActionError("A capture session is already running.");
+        return false;
+      }
+
       setActionError(null);
       setActionNotice(null);
 
@@ -609,7 +753,13 @@ export function CaptureProvider({ children }) {
   const stopCapture = useCallback(async () => {
     setActionError(null);
     try {
-      const nextStatus = await api.stopCapture();
+      const stoppedStatus = await api.stopCapture();
+      // The stop response omits ``started_at``; keep the known start time so
+      // the session metadata stays populated until the next status poll.
+      const nextStatus = {
+        ...stoppedStatus,
+        startedAt: stoppedStatus.startedAt ?? statusRef.current.startedAt,
+      };
       applyStatus(nextStatus);
       const statsResult = await api.getStats().catch(() => null);
       if (statsResult) applyStats(statsResult, nextStatus.elapsed);
@@ -649,6 +799,11 @@ export function CaptureProvider({ children }) {
   const clearCapture = useCallback(async () => {
     setActionError(null);
     try {
+      // The backend refuses to clear an active session (409). Stop it first so
+      // the Settings "Clear capture session" flow works while capturing.
+      if (statusRef.current.state === "capturing") {
+        await api.stopCapture();
+      }
       await api.clearCapture();
       resetSession(emptyStatus());
       setActionNotice("Capture session cleared.");
@@ -777,6 +932,13 @@ export function CaptureProvider({ children }) {
       setCaptureFilter,
       clearCapture,
 
+      alerts,
+      alertsLoading,
+      alertsError,
+      clearingAlerts,
+      fetchAlerts,
+      clearAlerts,
+
       selectedPacketId,
       selectedPacket,
       selectedDetail,
@@ -798,8 +960,14 @@ export function CaptureProvider({ children }) {
     [
       actionError,
       actionNotice,
+      alerts,
+      alertsError,
+      alertsLoading,
       backendError,
       buffered,
+      clearAlerts,
+      fetchAlerts,
+      clearingAlerts,
       clearCapture,
       connection,
       detailError,

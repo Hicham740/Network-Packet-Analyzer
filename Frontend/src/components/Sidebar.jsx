@@ -5,6 +5,7 @@ import {
   ExportIcon,
   InfoIcon,
   SettingsIcon,
+  ShieldIcon,
   StatisticsIcon,
 } from "./Icons";
 import { ConnectionIndicator } from "./StatusBadge";
@@ -12,6 +13,7 @@ import { ConnectionIndicator } from "./StatusBadge";
 const NAV_ITEMS = [
   { to: "/", label: "Dashboard", icon: DashboardIcon, end: true },
   { to: "/statistics", label: "Statistics", icon: StatisticsIcon },
+  { to: "/threat-detection", label: "Threat Detection", icon: ShieldIcon },
   { to: "/settings", label: "Capture Settings", icon: SettingsIcon },
   { to: "/export", label: "Export", icon: ExportIcon },
   { to: "/about", label: "About", icon: InfoIcon },

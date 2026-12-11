@@ -16,6 +16,17 @@ const asNumber = (value, fallback = 0) => {
   return Number.isFinite(n) ? n : fallback;
 };
 
+// Backend sends "Other" while every other protocol is uppercase. Canonicalise
+// case-insensitively to the TRACKED_PROTOCOLS spelling so lookups such as
+// protocols["Other"] (donut, stats cards) do not silently drop those packets.
+const CANONICAL_PROTOCOLS = Object.fromEntries(
+  TRACKED_PROTOCOLS.map((name) => [name.toUpperCase(), name]),
+);
+function canonicalProtocol(name) {
+  const upper = String(name || "").toUpperCase();
+  return CANONICAL_PROTOCOLS[upper] || upper;
+}
+
 function normaliseStatus(raw = {}) {
   const state = String(raw.state || raw.status || "idle").toLowerCase();
   const valid = ["idle", "capturing", "stopped", "error"];
@@ -25,6 +36,7 @@ function normaliseStatus(raw = {}) {
     protocol: String(raw.protocol || raw.filter || "ALL").toUpperCase(),
     packetLimit: asNumber(raw.packet_limit ?? raw.limit, 0),
     captured: asNumber(raw.captured ?? raw.packet_count ?? raw.total_packets, 0),
+    buffered: asNumber(raw.buffered ?? raw.total_packets, 0),
     startedAt: raw.started_at ?? raw.start_time ?? null,
     elapsed: asNumber(raw.elapsed ?? raw.duration_seconds ?? raw.elapsed_seconds, 0),
     error: raw.error ?? raw.error_message ?? null,
@@ -33,16 +45,15 @@ function normaliseStatus(raw = {}) {
 
 function normaliseProtocolMap(rawProtocols) {
   const result = Object.fromEntries(TRACKED_PROTOCOLS.map((name) => [name, 0]));
-
   if (Array.isArray(rawProtocols)) {
     for (const entry of rawProtocols) {
-      const name = String(entry.protocol ?? entry.name ?? "").toUpperCase();
+      const name = canonicalProtocol(entry.protocol ?? entry.name ?? "");
       if (!name) continue;
       result[name] = asNumber(entry.count ?? entry.packets ?? entry.value, 0);
     }
   } else if (rawProtocols && typeof rawProtocols === "object") {
     for (const [name, count] of Object.entries(rawProtocols)) {
-      result[String(name).toUpperCase()] = asNumber(count, 0);
+      result[canonicalProtocol(name)] = asNumber(count, 0);
     }
   }
 
@@ -117,7 +128,7 @@ function normalisePacket(raw = {}) {
     timeLabel: time
       ? formatEpoch(time)
       : String(raw.time_label ?? raw.time_str ?? "--:--:--"),
-    protocol: String(raw.protocol ?? raw.proto ?? "Other").toUpperCase(),
+    protocol: canonicalProtocol(raw.protocol ?? raw.proto ?? "Other"),
     source: String(source || "—"),
     destination: String(destination || "—"),
     srcPort: raw.src_port ?? raw.source_port ?? null,
@@ -203,6 +214,51 @@ function normaliseDetail(raw = {}) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Alert normalisers                                                   */
+/* ------------------------------------------------------------------ */
+
+// The backend Alert shape (see Backend/detection/models.py):
+//   { id, threat_type, severity, status, source_ip, destination_ip,
+//     timestamp, description, evidence }
+// We translate snake_case to the camelCase the components use, and pin
+// severity/status to their known vocabularies so an unexpected backend
+// value renders as the safest default instead of breaking a colour lookup.
+const ALERT_SEVERITIES = ["low", "medium", "high", "critical"];
+const ALERT_STATUSES = ["suspicious", "confirmed"];
+
+function normaliseAlert(raw = {}) {
+  const severity = String(raw.severity || "low").toLowerCase();
+  const status = String(raw.status || "suspicious").toLowerCase();
+
+  return {
+    id: asNumber(raw.id, 0),
+    threatType: String(raw.threat_type ?? raw.threatType ?? "unknown"),
+    severity: ALERT_SEVERITIES.includes(severity) ? severity : "low",
+    status: ALERT_STATUSES.includes(status) ? status : "suspicious",
+    // IPs can legitimately be null (e.g. global traffic-spike alerts have
+    // no single source) -- keep null so the UI can show "—" deliberately.
+    sourceIp: raw.source_ip ?? raw.sourceIp ?? null,
+    destinationIp: raw.destination_ip ?? raw.destinationIp ?? null,
+    // Epoch seconds (float), same convention as packet timestamps.
+    timestamp: asNumber(raw.timestamp ?? raw.time, 0),
+    description: String(raw.description || ""),
+    // Evidence: rule-specific measurements (counts, MACs, ports...).  Kept
+    // as-is; the detail panel formats whatever types it contains.
+    evidence:
+      raw.evidence && typeof raw.evidence === "object" ? raw.evidence : {},
+  };
+}
+
+function normaliseAlertList(raw) {
+  const list = Array.isArray(raw) ? raw : raw?.alerts;
+  const alerts = Array.isArray(list) ? list.map(normaliseAlert) : [];
+  return {
+    alerts,
+    count: asNumber(Array.isArray(raw) ? alerts.length : raw?.count, alerts.length),
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* HTTP helpers                                                        */
 /* ------------------------------------------------------------------ */
 
@@ -242,12 +298,23 @@ async function request(path, options = {}) {
   }
 }
 
-export function resolveFileUrl(url, filename) {
-  if (url) {
-    if (/^https?:\/\//i.test(url) || url.startsWith("/")) return url;
-    return `${API_BASE}/${url.replace(/^\/?/, "")}`;
+export function resolveFileUrl(url) {
+  const target = url || "/api/export/pcap";
+
+  if (/^https?:\/\//i.test(target)) return target;
+
+  const configuredBase = import.meta.env.VITE_API_BASE;
+  if (target.startsWith("/")) {
+    // The backend returns an absolute path (``/api/export/pcap``). When the
+    // API base is an absolute URL, keep the request on the backend origin
+    // instead of the frontend origin.
+    if (configuredBase && /^https?:\/\//i.test(configuredBase)) {
+      return `${new URL(configuredBase).origin}${target}`;
+    }
+    return target;
   }
-  return `${API_BASE}/export/download/${encodeURIComponent(filename || "capture.pcap")}`;
+
+  return `${API_BASE}/${target.replace(/^\/?/, "")}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -315,6 +382,37 @@ export const api = {
     return request("/capture/clear", { method: "POST" });
   },
 
+  /* Threat-detection alerts ---------------------------------------- */
+  // The backend also accepts ?severity=&threat_type=&status= filters.
+  // The Threat Detection page currently fetches the (capped) full list
+  // and filters locally, so its summary cards stay correct while the
+  // user changes dropdowns; passing filters here switches to server-side
+  // filtering without any other code change.
+  async getAlerts(params = {}, signal) {
+    const query = new URLSearchParams();
+    query.set("limit", params.limit ?? 1000);
+    if (params.severity && params.severity !== "ALL") {
+      query.set("severity", params.severity);
+    }
+    if (params.threatType && params.threatType !== "ALL") {
+      query.set("threat_type", params.threatType);
+    }
+    if (params.status && params.status !== "ALL") {
+      query.set("status", params.status);
+    }
+    return normaliseAlertList(await request(`/alerts?${query}`, { signal }));
+  },
+
+  async getAlert(id, signal) {
+    return normaliseAlert(
+      await request(`/alerts/${encodeURIComponent(id)}`, { signal }),
+    );
+  },
+
+  async clearAlerts() {
+    return request("/alerts", { method: "DELETE" });
+  },
+
   async exportPcap() {
     const raw = await request("/export", { method: "POST" });
     const filename = raw?.filename || raw?.file || "capture.pcap";
@@ -342,6 +440,9 @@ export function normaliseSocketMessage(raw) {
       stats: raw.stats ? normaliseStats(raw.stats) : null,
       packets: raw.packets ? normalisePacketList(raw.packets) : null,
       interfaces: raw.interfaces ? normaliseInterfaceList(raw.interfaces) : null,
+      // Alerts are not in the backend init snapshot today (they load via
+      // REST at boot), but tolerate them if that ever changes.
+      alerts: raw.alerts ? normaliseAlertList(raw.alerts) : null,
     };
   }
 
@@ -355,11 +456,37 @@ export function normaliseSocketMessage(raw) {
   }
 
   if (raw.type === "packet" && raw.packet) {
-    return { type: "update", packets: normalisePacketList([raw.packet]) };
+    // A single live packet carries no session totals. Keep the metadata
+    // undefined so the context does not overwrite the server buffer count
+    // with ``1`` on every frame.
+    return {
+      type: "update",
+      packets: { packets: [normalisePacket(raw.packet)] },
+    };
   }
 
   if (raw.type === "stats" && raw.stats) {
     return { type: "update", stats: normaliseStats(raw.stats) };
+  }
+
+  // Live threat-detection alerts.  The backend broadcasts
+  //   /ws:         {"type":"alert","alert":{...}}
+  //   /ws/capture: {"event":"alert","data":{...}}
+  // This client uses /ws; the event shape is accepted too so the
+  // normaliser stays correct if the endpoint ever changes.
+  const alertPayload =
+    raw.type === "alert"
+      ? raw.alert ?? raw.data
+      : raw.event === "alert"
+        ? raw.data
+        : null;
+  if (alertPayload) {
+    return { type: "alert", alert: normaliseAlert(alertPayload) };
+  }
+
+  // Another client (or an API call) cleared all alerts.
+  if (raw.type === "alerts_cleared" || raw.event === "alerts_cleared") {
+    return { type: "alerts_cleared" };
   }
 
   if (raw.type === "status" && raw.status) {

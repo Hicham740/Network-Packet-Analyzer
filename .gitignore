@@ -105,6 +105,10 @@ ehthumbs.db
 desktop.ini
 
 test*
-*txt
+# Keep the FastAPI test suite and dependency manifest tracked
+!Backend/test_api.py
+!Backend/test_dns.py
+*.txt
+!Backend/requirements.txt
 
 /captures 

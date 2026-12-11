@@ -7,6 +7,7 @@ import StatusBadge, { ConnectionIndicator } from "./StatusBadge";
 const TITLES = {
   "/": "Dashboard",
   "/statistics": "Statistics",
+  "/threat-detection": "Threat Detection",
   "/settings": "Capture Settings",
   "/export": "Export",
   "/about": "About",

@@ -11,6 +11,7 @@ import Dashboard from "./pages/Dashboard";
 import Export from "./pages/Export";
 import Settings from "./pages/Settings";
 import Statistics from "./pages/Statistics";
+import ThreatDetection from "./pages/ThreatDetection";
 import { useCapture } from "./state/CaptureContext";
 
 function readCollapsed() {
@@ -56,6 +57,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/statistics" element={<Statistics />} />
+            <Route path="/threat-detection" element={<ThreatDetection />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/export" element={<Export />} />
             <Route path="/about" element={<About />} />
