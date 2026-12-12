@@ -259,6 +259,72 @@ function normaliseAlertList(raw) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Supervised ML classification normalisers                            */
+/* ------------------------------------------------------------------ */
+
+// One completed-flow verdict from the classifier (see
+// Backend/detection/ml/classifier.py): every flow is classified, benign
+// included.  `verdict` is benign | malicious | uncertain -- "uncertain"
+// means the model's confidence was below the configured gate, and the UI
+// must show it as uncertain, never as a forced category guess.
+function normaliseMlClassification(raw = {}) {
+  const verdictRaw = String(raw.verdict || "").toLowerCase();
+  const verdict = ["benign", "malicious", "uncertain"].includes(verdictRaw)
+    ? verdictRaw
+    : raw.predicted_category && String(raw.predicted_category).toLowerCase() === "benign"
+      ? "benign"
+      : "uncertain";
+  const confidence = asNumber(raw.confidence, 0);
+  const probs =
+    raw.top_probabilities && typeof raw.top_probabilities === "object"
+      ? Object.fromEntries(
+          Object.entries(raw.top_probabilities).map(([k, v]) => [k, asNumber(v, 0)]),
+        )
+      : {};
+  return {
+    // Backend flow sequence within the session; unique per flow, used for
+    // dedup between WebSocket pushes and /api/ml/status polls.
+    flowId: raw.flow_id ?? raw.flowId ?? null,
+    timestamp: asNumber(raw.timestamp ?? raw.time, 0),
+    predictedCategory: String(raw.predicted_category ?? raw.predictedCategory ?? "unknown"),
+    verdict,
+    confidence,
+    sourceIp: raw.source_ip ?? raw.sourceIp ?? null,
+    sourcePort: raw.source_port ?? raw.sourcePort ?? null,
+    destinationIp: raw.destination_ip ?? raw.destinationIp ?? null,
+    destinationPort: raw.destination_port ?? raw.destinationPort ?? null,
+    protocol: String(raw.protocol ?? "—"),
+    topProbabilities: probs,
+    inferenceMs: asNumber(raw.inference_ms ?? raw.inferenceMs, 0),
+    modelVersion: raw.model_version ?? raw.modelVersion ?? null,
+  };
+}
+
+function normaliseMlStatus(raw = {}) {
+  const recent = Array.isArray(raw.recent) ? raw.recent.map(normaliseMlClassification) : [];
+  const byCategory =
+    raw.by_category && typeof raw.by_category === "object"
+      ? Object.fromEntries(
+          Object.entries(raw.by_category).map(([k, v]) => [k, asNumber(v, 0)]),
+        )
+      : {};
+  return {
+    enabled: Boolean(raw.enabled),
+    hasModel: Boolean(raw.has_model ?? raw.hasModel),
+    error: raw.error ?? null,
+    modelVersion: raw.model_version ?? raw.modelVersion ?? null,
+    labels: Array.isArray(raw.labels) ? raw.labels.map(String) : [],
+    totalClassified: asNumber(raw.total_classified ?? raw.totalClassified, recent.length),
+    benign: asNumber(raw.benign, 0),
+    malicious: asNumber(raw.malicious, 0),
+    uncertain: asNumber(raw.uncertain, 0),
+    byCategory,
+    avgInferenceMs: asNumber(raw.avg_inference_ms ?? raw.avgInferenceMs, 0),
+    recent,
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* HTTP helpers                                                        */
 /* ------------------------------------------------------------------ */
 
@@ -413,6 +479,11 @@ export const api = {
     return request("/alerts", { method: "DELETE" });
   },
 
+  /* Supervised ML classifier status (counts + recent classifications) */
+  async getMlStatus(signal) {
+    return normaliseMlStatus(await request("/ml/status", { signal }));
+  },
+
   async exportPcap() {
     const raw = await request("/export", { method: "POST" });
     const filename = raw?.filename || raw?.file || "capture.pcap";
@@ -487,6 +558,22 @@ export function normaliseSocketMessage(raw) {
   // Another client (or an API call) cleared all alerts.
   if (raw.type === "alerts_cleared" || raw.event === "alerts_cleared") {
     return { type: "alerts_cleared" };
+  }
+
+  // Supervised-classifier verdict for one completed flow (benign flows
+  // included).  /ws: {"type":"ml_classification","classification":{...}}
+  // /ws/capture: {"event":"ml_classification","data":{...}}
+  const classificationPayload =
+    raw.type === "ml_classification"
+      ? raw.classification ?? raw.data
+      : raw.event === "ml_classification"
+        ? raw.data
+        : null;
+  if (classificationPayload) {
+    return {
+      type: "ml_classification",
+      classification: normaliseMlClassification(classificationPayload),
+    };
   }
 
   if (raw.type === "status" && raw.status) {

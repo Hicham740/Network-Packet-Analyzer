@@ -42,6 +42,10 @@ class ThreatType(str, Enum):
     # the learned normal".  Deliberately generic -- an anomaly is not
     # identified as any specific attack above.
     ML_ANOMALY = "ml_anomaly"
+    # Supervised classifier verdict on a completed flow (predicted attack
+    # category in the alert evidence; category lives in evidence, and the
+    # threat_type stays generic so rule/IF/classifier alerts never blur).
+    ML_CLASSIFICATION = "ml_classification"
 
 
 class Severity(str, Enum):

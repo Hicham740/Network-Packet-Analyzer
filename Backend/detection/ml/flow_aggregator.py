@@ -313,6 +313,7 @@ class BidirectionalFlowAggregator:
             "_initiator_ip": state.initiator[0],
             "_responder_ip": ip_b if state.initiator == (ip_a, port_a) else ip_a,
             "_initiator_port": state.initiator[1],
+            "_responder_port": port_b if state.initiator == (ip_a, port_a) else port_a,
             "_protocol": state.proto,
             "_first_ts": state.first_ts,
             "_last_ts": state.last_ts,

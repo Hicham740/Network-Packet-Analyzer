@@ -1,0 +1,119 @@
+{
+  "dataset_name": "NF-UNSW-NB15-v2",
+  "dataset_source": "https://www.cyber.uq.edu.au/project/machine-learning-based-nids-datasets",
+  "training_date": "2026-12-12T02:00:14.294001+00:00",
+  "selected_features": [
+    "FLOW_DURATION_MILLISECONDS",
+    "IN_PKTS",
+    "OUT_PKTS",
+    "IN_BYTES",
+    "OUT_BYTES",
+    "TCP_FLAGS",
+    "CLIENT_TCP_FLAGS",
+    "SERVER_TCP_FLAGS",
+    "MIN_TTL",
+    "MAX_TTL",
+    "MIN_IP_PKT_LEN",
+    "MAX_IP_PKT_LEN",
+    "SRC_TO_DST_SECOND_BYTES",
+    "DST_TO_SRC_SECOND_BYTES",
+    "NUM_PKTS_UP_TO_128_BYTES",
+    "NUM_PKTS_128_TO_256_BYTES",
+    "NUM_PKTS_256_TO_512_BYTES",
+    "NUM_PKTS_512_TO_1024_BYTES",
+    "NUM_PKTS_1024_TO_1514_BYTES",
+    "TCP_WIN_MAX_IN",
+    "TCP_WIN_MAX_OUT"
+  ],
+  "feature_order": [
+    "FLOW_DURATION_MILLISECONDS",
+    "IN_PKTS",
+    "OUT_PKTS",
+    "IN_BYTES",
+    "OUT_BYTES",
+    "TCP_FLAGS",
+    "CLIENT_TCP_FLAGS",
+    "SERVER_TCP_FLAGS",
+    "MIN_TTL",
+    "MAX_TTL",
+    "MIN_IP_PKT_LEN",
+    "MAX_IP_PKT_LEN",
+    "SRC_TO_DST_SECOND_BYTES",
+    "DST_TO_SRC_SECOND_BYTES",
+    "NUM_PKTS_UP_TO_128_BYTES",
+    "NUM_PKTS_128_TO_256_BYTES",
+    "NUM_PKTS_256_TO_512_BYTES",
+    "NUM_PKTS_512_TO_1024_BYTES",
+    "NUM_PKTS_1024_TO_1514_BYTES",
+    "TCP_WIN_MAX_IN",
+    "TCP_WIN_MAX_OUT"
+  ],
+  "label_mapping": {
+    "labels": [
+      "Analysis",
+      "Backdoor",
+      "Benign",
+      "DoS",
+      "Exploits",
+      "Fuzzers",
+      "Generic",
+      "Reconnaissance",
+      "Shellcode",
+      "Worms"
+    ],
+    "benign_label": "Benign"
+  },
+  "class_distribution_loaded": {
+    "Benign": 64889,
+    "Exploits": 21691,
+    "Fuzzers": 6635,
+    "DoS": 3303,
+    "Generic": 1903,
+    "Reconnaissance": 694,
+    "Analysis": 443,
+    "Backdoor": 294,
+    "Shellcode": 293,
+    "Worms": 63
+  },
+  "split_sizes": {
+    "train": 70145,
+    "validation": 15031,
+    "test": 15032
+  },
+  "training_sample_count": 70145,
+  "training_configuration": {
+    "selected_model": "hist_gradient_boosting",
+    "candidates_evaluated": [
+      "random_forest",
+      "extra_trees",
+      "hist_gradient_boosting"
+    ],
+    "selection_metric": "validation macro F1",
+    "random_state": 42,
+    "class_weighting": "balanced (HistGradientBoosting via sample_weight)",
+    "preprocessing": "SimpleImputer(median) + RobustScaler, fitted on train only",
+    "rare_category_merge": "categories with <10 rows merged into Other",
+    "per_class_cap": 100000
+  },
+  "threshold_configuration": "backend: below ml_classifier_min_confidence a prediction is 'uncertain'",
+  "sklearn_version": "1.6.1",
+  "model_version": "classifier_flow_v1",
+  "evaluation_results": {
+    "validation_all_candidates": {
+      "random_forest": {
+        "macro_f1_validation": 0.4199,
+        "weighted_f1_validation": 0.8724
+      },
+      "extra_trees": {
+        "macro_f1_validation": 0.4126,
+        "weighted_f1_validation": 0.8664
+      },
+      "hist_gradient_boosting": {
+        "macro_f1_validation": 0.4642,
+        "weighted_f1_validation": 0.8513
+      }
+    },
+    "test_chosen_model_macro_f1": 0.481,
+    "selection_note": "selection used validation only; test computed once after selection"
+  }
+}

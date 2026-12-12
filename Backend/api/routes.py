@@ -248,6 +248,19 @@ def list_alerts(
     return {"alerts": alerts, "count": len(alerts)}
 
 
+@router.get("/ml/status")
+def ml_status() -> dict:
+    """Supervised classifier status: counts, categories, recent flows.
+
+    Always 200: when the classifier is disabled or its artifacts are
+    missing/incompatible, ``enabled``/``has_model``/``error`` say so and
+    the counters are zero — the frontend renders that state honestly
+    instead of the API failing.
+    """
+
+    return capture_manager.get_ml_status()
+
+
 @router.get("/alerts/{alert_id}")
 def get_alert(alert_id: int) -> dict:
     """Retrieve one alert by its Alert Manager id (404 if unknown)."""

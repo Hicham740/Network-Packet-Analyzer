@@ -89,11 +89,11 @@ FEATURE_DEFINITIONS: dict[str, dict[str, str]] = {
     "MAX_IP_PKT_LEN": {"unit": "bytes", "calculation": "maximum IP total length in flow"},
     "SRC_TO_DST_SECOND_BYTES": {
         "unit": "bytes/second",
-        "calculation": "IN_BYTES / max(duration_seconds, 0.001)",
+        "calculation": "IN_BYTES / max(duration_seconds, 0.001) — RECOMPUTED in training from IN_BYTES+duration (exporter column ignored, so train/live formulas match exactly, incl. zero-duration flows)",
     },
     "DST_TO_SRC_SECOND_BYTES": {
         "unit": "bytes/second",
-        "calculation": "OUT_BYTES / max(duration_seconds, 0.001)",
+        "calculation": "OUT_BYTES / max(duration_seconds, 0.001) — recomputed in training, same note as above",
     },
     "NUM_PKTS_UP_TO_128_BYTES": {"unit": "packets", "calculation": "count of packets with IP length <= 128"},
     "NUM_PKTS_128_TO_256_BYTES": {"unit": "packets", "calculation": "count with 128 < IP length <= 256"},

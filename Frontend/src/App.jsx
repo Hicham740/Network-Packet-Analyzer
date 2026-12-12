@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import BootScreen from "./components/BootScreen";
 import ModeStrip from "./components/ModeStrip";
 import Sidebar from "./components/Sidebar";
@@ -58,6 +58,8 @@ export default function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/statistics" element={<Statistics />} />
             <Route path="/threat-detection" element={<ThreatDetection />} />
+            {/* ML Classification now lives as a tab inside Threat Detection. */}
+            <Route path="/ml-detection" element={<Navigate to="/threat-detection" replace />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/export" element={<Export />} />
             <Route path="/about" element={<About />} />

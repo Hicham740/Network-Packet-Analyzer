@@ -61,6 +61,7 @@ class DetectionEngine:
         *,
         config: DetectionConfig | None = None,
         ml_detector=None,
+        classifier_detector=None,
     ) -> None:
         self.config = config or DEFAULT_CONFIG
         if alert_manager is not None:
@@ -92,6 +93,24 @@ class DetectionEngine:
                 self.ml_detector = None
         else:
             self.ml_detector = None
+
+        # Supervised threat classifier (optional, same pattern): predicts a
+        # category per completed flow.  Its benign/uncertain events are not
+        # alerts -- the engine buffers them for CaptureManager to broadcast
+        # as "ml_classification" WebSocket events (see pop_ml_events).
+        if classifier_detector is not None:
+            self.classifier_detector = classifier_detector
+        elif self.config.ml_classifier_enabled:
+            try:
+                from detection.ml.classifier import ThreatClassifierDetector
+
+                self.classifier_detector = ThreatClassifierDetector(self.config)
+            except Exception:  # pragma: no cover - defensive by design
+                logger.exception("Threat classifier unavailable; continuing without it")
+                self.classifier_detector = None
+        else:
+            self.classifier_detector = None
+        self._pending_ml_events: list[dict] = []
 
     @staticmethod
     def _default_rules(config: DetectionConfig) -> list:
@@ -158,7 +177,50 @@ class DetectionEngine:
                     if stored is not None:
                         emitted.append(stored)
 
+        # Supervised classifier: alerts for confident-malicious flows, plus
+        # a drained event per classified flow (including benign) that the
+        # capture manager broadcasts for the live ML dashboard.
+        if self.classifier_detector is not None:
+            try:
+                candidates = self.classifier_detector.check(packet) or []
+                for item in candidates:
+                    stored = self.alert_manager.add(item)
+                    if stored is not None:
+                        emitted.append(stored)
+                self._pending_ml_events.extend(
+                    self.classifier_detector.drain_events()
+                )
+            except Exception:  # pragma: no cover - defensive by design
+                logger.exception("Threat classifier failed; continuing capture")
+
         return emitted
+
+    def pop_ml_events(self) -> list[dict]:
+        """Return buffered classification events (CaptureManager drains)."""
+
+        events = self._pending_ml_events
+        self._pending_ml_events = []
+        return events
+
+    def ml_status(self) -> dict:
+        """Classifier status snapshot for GET /api/ml/status."""
+
+        if self.classifier_detector is None:
+            return {
+                "enabled": bool(self.config.ml_classifier_enabled),
+                "has_model": False,
+                "error": None,
+                "model_version": None,
+                "labels": [],
+                "total_classified": 0,
+                "benign": 0,
+                "malicious": 0,
+                "uncertain": 0,
+                "by_category": {},
+                "avg_inference_ms": 0.0,
+                "recent": [],
+            }
+        return self.classifier_detector.stats()
 
     # ------------------------------------------------------------------
     # Session lifecycle
@@ -171,6 +233,9 @@ class DetectionEngine:
             rule.reset()
         if self.ml_detector is not None:
             self.ml_detector.reset()
+        if self.classifier_detector is not None:
+            self.classifier_detector.reset()
+        self._pending_ml_events = []
         self.alert_manager.clear()
 
     # ------------------------------------------------------------------

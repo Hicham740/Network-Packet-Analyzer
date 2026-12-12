@@ -139,6 +139,15 @@ export function CaptureProvider({ children }) {
   const [alertsError, setAlertsError] = useState(null);
   const [clearingAlerts, setClearingAlerts] = useState(false);
 
+  // Supervised ML classifier: status snapshot (from /api/ml/status) plus
+  // the recent classifications feed (REST recent[] + live WS events).
+  // Kept separate from `alerts`: most classified flows are benign and are
+  // never stored as alerts, but the ML page still shows them live.
+  const [mlStatus, setMlStatus] = useState(null);
+  const [mlClassifications, setMlClassifications] = useState([]);
+  const [mlLoading, setMlLoading] = useState(true);
+  const [mlError, setMlError] = useState(null);
+
   const [actionError, setActionError] = useState(null);
   const [actionNotice, setActionNotice] = useState(null);
 
@@ -150,6 +159,7 @@ export function CaptureProvider({ children }) {
 
   const packetsRef = useRef([]);
   const alertsRef = useRef([]);
+  const mlClassificationsRef = useRef([]);
   const lastIdRef = useRef(0);
   const totalCapturedRef = useRef(0);
   const statsRef = useRef(emptyStats());
@@ -223,6 +233,7 @@ export function CaptureProvider({ children }) {
     (nextStatus = emptyStatus()) => {
       packetsRef.current = [];
       alertsRef.current = [];
+      mlClassificationsRef.current = [];
       lastIdRef.current = 0;
       totalCapturedRef.current = 0;
       statsRef.current = emptyStats();
@@ -231,6 +242,7 @@ export function CaptureProvider({ children }) {
 
       setPackets([]);
       setAlerts([]);
+      setMlClassifications([]);
       setTotalCaptured(0);
       setBuffered(0);
       setStats(emptyStats());
@@ -336,6 +348,48 @@ export function CaptureProvider({ children }) {
     [applyAlerts],
   );
 
+  // Merge classifications, newest first, deduplicated by flow id.  The
+  // same flow verdict can arrive via WebSocket and again in the next
+  // /api/ml/status poll, so dedup is essential (same pattern as alerts).
+  const applyMlClassifications = useCallback((incoming) => {
+    const list = Array.isArray(incoming) ? incoming : incoming?.recent || incoming?.classifications || [];
+    if (!list.length) return;
+    const keyOf = (c) =>
+      c.flowId !== null && c.flowId !== undefined
+        ? `flow-${c.flowId}`
+        : `${c.sourceIp}:${c.sourcePort}->${c.destinationIp}:${c.destinationPort}@${c.timestamp}`;
+    const byKey = new Map(mlClassificationsRef.current.map((c) => [keyOf(c), c]));
+    for (const item of list) {
+      if (item) byKey.set(keyOf(item), item);
+    }
+    const next = [...byKey.values()]
+      .sort((a, b) => (b.timestamp - a.timestamp) || ((Number(b.flowId) || 0) - (Number(a.flowId) || 0)))
+      .slice(0, 200);
+    mlClassificationsRef.current = next;
+    setMlClassifications(next);
+  }, []);
+
+  // Authoritative ML status refresh: replaces the feed with the backend's
+  // recent window (WS pushes merge back in afterwards by flow id).
+  const fetchMlStatus = useCallback(async () => {
+    setMlLoading(true);
+    try {
+      const status = await api.getMlStatus();
+      setMlStatus(status);
+      if (status.recent?.length) {
+        mlClassificationsRef.current = [];
+        applyMlClassifications(status.recent);
+      }
+      setMlError(null);
+      return true;
+    } catch (error) {
+      setMlError(error?.message || "Unable to load ML status.");
+      return false;
+    } finally {
+      setMlLoading(false);
+    }
+  }, [applyMlClassifications]);
+
   const clearAlerts = useCallback(async () => {
     setClearingAlerts(true);
     setActionError(null);
@@ -383,6 +437,12 @@ export function CaptureProvider({ children }) {
         return;
       }
 
+      // Live supervised-classifier verdict for a completed flow.
+      if (message.type === "ml_classification" && message.classification) {
+        applyMlClassifications([message.classification]);
+        return;
+      }
+
       if (
         message.type === "init" &&
         message.stats &&
@@ -401,7 +461,7 @@ export function CaptureProvider({ children }) {
       if (message.packets) applyPackets(message.packets);
       if (message.alerts) applyAlerts(message.alerts.alerts);
     },
-    [applyAlerts, applyPackets, applyStats, applyStatus, resetSession],
+    [applyAlerts, applyMlClassifications, applyPackets, applyStats, applyStatus, resetSession],
   );
 
   /* ---------------------------------------------------------------- */
@@ -428,12 +488,13 @@ export function CaptureProvider({ children }) {
         setConnection("polling");
         applyStatus(statusResult);
 
-        const [interfaceResult, statsResult, packetResult, alertResult] =
+        const [interfaceResult, statsResult, packetResult, alertResult, mlResult] =
           await Promise.allSettled([
             api.getInterfaces(),
             api.getStats(),
             api.getPackets({ limit: 500 }),
             api.getAlerts({ limit: MAX_ALERTS }),
+            api.getMlStatus(),
           ]);
 
         if (cancelled) return;
@@ -468,6 +529,18 @@ export function CaptureProvider({ children }) {
         }
         setAlertsLoading(false);
 
+        // ML classifier status/recent flows load non-fatally, like alerts.
+        if (mlResult.status === "fulfilled") {
+          setMlStatus(mlResult.value);
+          if (mlResult.value.recent?.length) {
+            applyMlClassifications(mlResult.value.recent);
+          }
+          setMlError(null);
+        } else {
+          setMlError(mlResult.reason?.message || "Unable to load ML status.");
+        }
+        setMlLoading(false);
+
         setInterfacesLoading(false);
         setLoading(false);
       } catch (error) {
@@ -489,6 +562,11 @@ export function CaptureProvider({ children }) {
         alertsRef.current = [];
         setAlertsError(reason || "Capture service is unreachable.");
         setAlertsLoading(false);
+        setMlStatus(null);
+        mlClassificationsRef.current = [];
+        setMlClassifications([]);
+        setMlError(reason || "Capture service is unreachable.");
+        setMlLoading(false);
         setLoading(false);
       }
     };
@@ -500,6 +578,7 @@ export function CaptureProvider({ children }) {
     };
   }, [
     applyAlerts,
+    applyMlClassifications,
     applyPackets,
     applyStats,
     applyStatus,
@@ -562,6 +641,23 @@ export function CaptureProvider({ children }) {
         } catch (error) {
           if (!closed) {
             setAlertsError(error?.message || "Unable to load alerts.");
+          }
+        }
+
+        // ML status REST fallback (same pattern): authoritative totals +
+        // recent window replace/merge-by-flow-id, non-fatally.
+        try {
+          const mlResult = await api.getMlStatus();
+          if (closed) return;
+          setMlStatus(mlResult);
+          if (mlResult.recent?.length) {
+            mlClassificationsRef.current = [];
+            applyMlClassifications(mlResult.recent);
+          }
+          setMlError(null);
+        } catch (error) {
+          if (!closed) {
+            setMlError(error?.message || "Unable to load ML status.");
           }
         }
 
@@ -629,7 +725,7 @@ export function CaptureProvider({ children }) {
         }
       }
     };
-  }, [applyAlerts, applyPackets, applyStats, applyStatus, handleServerMessage, mode, resetSession]);
+  }, [applyAlerts, applyMlClassifications, applyPackets, applyStats, applyStatus, handleServerMessage, mode, resetSession]);
 
   /* ---------------------------------------------------------------- */
   /* Clock + interface selection                                       */
@@ -939,6 +1035,12 @@ export function CaptureProvider({ children }) {
       fetchAlerts,
       clearAlerts,
 
+      mlStatus,
+      mlClassifications,
+      mlLoading,
+      mlError,
+      fetchMlStatus,
+
       selectedPacketId,
       selectedPacket,
       selectedDetail,
@@ -968,6 +1070,11 @@ export function CaptureProvider({ children }) {
       clearAlerts,
       fetchAlerts,
       clearingAlerts,
+      mlStatus,
+      mlClassifications,
+      mlLoading,
+      mlError,
+      fetchMlStatus,
       clearCapture,
       connection,
       detailError,

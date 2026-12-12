@@ -177,3 +177,61 @@ modes are distinguished by the bundle's feature contract.
   as IPs — endpoints are evidence, never model inputs.
 - The frontend has no `ml_anomaly` filter entry yet (out of scope for this
   task); alerts display via the generic label.
+
+## 8. Supervised threat classification (added later)
+
+A second ML system predicts a **category** per completed flow — Benign, DoS,
+Reconnaissance, Exploits, Fuzzers, Generic, Analysis, Backdoor, Shellcode,
+Worms, or Other — derived from the dataset's own `Label` + `attack_cat`
+columns (UNSW-NB15 has no separate DDoS class; nothing is invented).
+It uses the **same canonical 21 flow features** and the same aggregator as
+the Isolation Forest flow mode, so training/inference parity is by
+construction (`Backend/detection/ml/classifier_training.py` is the shared
+training logic the notebooks mirror).
+
+- **Notebooks:** `05_supervised_training.ipynb` (stratified **group** splits
+  by flow 5-tuple — no conversation straddles train/val/test; canonical
+  recomputation of the SECOND_BYTES rates; full-data use with an optional
+  Benign-only cap; scikit-learn pinned to the serving version) and
+  `06_supervised_evaluation.ipynb` (held-out test: per-class metrics,
+  confusion matrix, confidence buckets, timing). Both were execution-tested
+  locally against a synthetic fixture CSV (mechanics only). The production
+  training run itself still has to happen in Colab with the real dataset —
+  until then, no NF-UNSW-NB15-v2 metrics from the revised pipeline exist.
+  The first Colab run's model (99k-row subsample, random splits, test
+  macro-F1 0.481) is superseded by this pipeline; its artifacts remain
+  loadable locally via the loader's cross-version shims.
+- **Artifacts** (exported by notebook 05): `threat_classifier.joblib`,
+  `classifier_preprocessing_pipeline.joblib`,
+  `classifier_feature_config.json`, `label_mapping.json`,
+  `model_metadata.json` — place under `Backend/detection/ml/`.
+- **Enable:**
+  ```bash
+  NPA_ML_CLASSIFIER_ENABLED=1 \
+  NPA_ML_CLASSIFIER_MODEL_PATH=Backend/detection/ml/threat_classifier.joblib \
+  NPA_ML_CLASSIFIER_PREPROCESSING_PATH=Backend/detection/ml/classifier_preprocessing_pipeline.joblib \
+  NPA_ML_CLASSIFIER_FEATURE_CONFIG_PATH=Backend/detection/ml/classifier_feature_config.json \
+  NPA_ML_CLASSIFIER_LABEL_MAPPING_PATH=Backend/detection/ml/label_mapping.json \
+  Backend/venv/bin/python -m uvicorn app:app --app-dir Backend --host 127.0.0.1 --port 8769
+  ```
+- **Behaviour:** every completed flow is classified and broadcast
+  (`ml_classification` WebSocket event + `GET /api/ml/status` counters/
+  recent feed). Only confident-malicious verdicts (confidence ≥
+  `ml_classifier_min_confidence`, default 0.60) become stored alerts of type
+  `ml_classification`; below the gate the verdict is **uncertain** — counted
+  and shown, but no category asserted and no alert stored. Probabilities are
+  model vote fractions, not calibrated real-world odds.
+- **Frontend:** the *ML Classification* page (`/ml-detection`) shows engine
+  status, model version, classified/benign/malicious counts, average
+  inference time, threat distribution, confidence distribution, a
+  classifications-over-time chart, the live feed (category/verdict/
+  confidence/endpoints/protocol/timestamp/flow id), filters (category,
+  verdict, confidence, time range) and a detail inspector with top
+  probabilities. Rule-based and Isolation Forest alerts remain on the
+  Threat Detection page; the three mechanisms are never merged into one
+  unexplained alert type.
+- **Verified so far:** backend/frontend integration with a *synthetic*
+  fixture model (unit/integration tests + live browser demo: real loopback
+  flows classified and displayed without reload). That fixture is **not**
+  the production model and its behaviour says nothing about
+  NF-UNSW-NB15-v2 accuracy.

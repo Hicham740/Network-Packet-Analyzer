@@ -19,6 +19,7 @@ Design contract
   train_model.py deliberately.
 """
 
+from detection.ml.classifier import ThreatClassifierDetector
 from detection.ml.detector import MLAnomalyDetector
 from detection.ml.features import FEATURE_NAMES, FeatureExtractor, features_to_vector
 from detection.ml.flow_aggregator import BidirectionalFlowAggregator
@@ -30,5 +31,6 @@ __all__ = [
     "BidirectionalFlowAggregator",
     "FeatureExtractor",
     "MLAnomalyDetector",
+    "ThreatClassifierDetector",
     "features_to_vector",
 ]

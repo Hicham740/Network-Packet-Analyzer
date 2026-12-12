@@ -12,6 +12,7 @@ import {
   ShieldIcon,
 } from "../components/Icons";
 import Panel from "../components/Panel";
+import MlClassification from "./MlClassification";
 import { useCapture } from "../state/CaptureContext";
 import {
   formatDateTime,
@@ -91,6 +92,10 @@ export default function ThreatDetection() {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [selectedId, setSelectedId] = useState(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  // One window, two detection views: rule/Isolation-Forest alerts (this
+  // file) and supervised ML classifications (MlClassification.jsx, embedded
+  // below).  The tab state lives here so both stay mounted in one page.
+  const [tab, setTab] = useState("alerts");
 
   // Summary counts always describe the *full* stored list, not the
   // filtered view -- that's why filtering happens locally in this page.
@@ -141,6 +146,33 @@ export default function ThreatDetection() {
 
   return (
     <div className="space-y-3">
+      {/* Detection-mechanism tabs: alerts (rules + Isolation Forest) vs
+          supervised ML classification, in a single Threat Detection window. */}
+      <div className="flex gap-1 border-b border-edge" role="tablist" aria-label="Detection views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "alerts"}
+          className={`tab ${tab === "alerts" ? "tab-active" : ""}`}
+          onClick={() => setTab("alerts")}
+        >
+          Rule alerts
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "ml"}
+          className={`tab ${tab === "ml" ? "tab-active" : ""}`}
+          onClick={() => setTab("ml")}
+        >
+          ML classification
+        </button>
+      </div>
+
+      {tab === "ml" ? (
+        <MlClassification />
+      ) : (
+        <>
       {/* Summary cards -------------------------------------------------- */}
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <SummaryCard
@@ -522,6 +554,8 @@ export default function ThreatDetection() {
           )}
         </Panel>
       </div>
+        </>
+      )}
     </div>
   );
 }

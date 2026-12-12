@@ -103,18 +103,43 @@ def _ml_config_from_env():
             "NPA_ML_MODEL_PATH",
             "NPA_ML_FEATURE_CONFIG_PATH",
             "NPA_ML_PREPROCESSING_PATH",
+            "NPA_ML_CLASSIFIER_MODEL_PATH",
+            "NPA_ML_CLASSIFIER_PREPROCESSING_PATH",
+            "NPA_ML_CLASSIFIER_FEATURE_CONFIG_PATH",
+            "NPA_ML_CLASSIFIER_LABEL_MAPPING_PATH",
         )
     )
-    if not enabled and not has_path_override:
+    classifier_enabled = os.environ.get("NPA_ML_CLASSIFIER_ENABLED", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    if not enabled and not classifier_enabled and not has_path_override:
         return DEFAULT_CONFIG
     return replace(
         DEFAULT_CONFIG,
         ml_enabled=enabled or DEFAULT_CONFIG.ml_enabled,
+        ml_classifier_enabled=classifier_enabled
+        or DEFAULT_CONFIG.ml_classifier_enabled,
         ml_model_path=os.environ.get("NPA_ML_MODEL_PATH") or DEFAULT_CONFIG.ml_model_path,
         ml_feature_config_path=os.environ.get("NPA_ML_FEATURE_CONFIG_PATH")
         or DEFAULT_CONFIG.ml_feature_config_path,
         ml_preprocessing_path=os.environ.get("NPA_ML_PREPROCESSING_PATH")
         or DEFAULT_CONFIG.ml_preprocessing_path,
+        ml_classifier_model_path=os.environ.get("NPA_ML_CLASSIFIER_MODEL_PATH")
+        or DEFAULT_CONFIG.ml_classifier_model_path,
+        ml_classifier_preprocessing_path=os.environ.get(
+            "NPA_ML_CLASSIFIER_PREPROCESSING_PATH"
+        )
+        or DEFAULT_CONFIG.ml_classifier_preprocessing_path,
+        ml_classifier_feature_config_path=os.environ.get(
+            "NPA_ML_CLASSIFIER_FEATURE_CONFIG_PATH"
+        )
+        or DEFAULT_CONFIG.ml_classifier_feature_config_path,
+        ml_classifier_label_mapping_path=os.environ.get(
+            "NPA_ML_CLASSIFIER_LABEL_MAPPING_PATH"
+        )
+        or DEFAULT_CONFIG.ml_classifier_label_mapping_path,
         ml_dataset_path=os.environ.get("NPA_ML_DATASET_PATH")
         or DEFAULT_CONFIG.ml_dataset_path,
     )
@@ -487,6 +512,12 @@ class CaptureManager:
                     f"Alert {alert_id} was not found.", status_code=404
                 )
             return alert.to_dict()
+
+    def get_ml_status(self) -> dict[str, Any]:
+        """Supervised classifier status (counts + recent classifications)."""
+
+        with self._lock:
+            return self._detection_engine.ml_status()
 
     def clear_alerts(self) -> int:
         """Delete all stored alerts; returns how many were removed.
@@ -964,6 +995,12 @@ class CaptureManager:
             # packet events -- the capture thread never touches sockets.
             for alert in new_alerts:
                 self._enqueue("alert", alert.to_dict())
+            # Supervised-classifier events (benign and malicious): the ML
+            # dashboard consumes these live; malicious ones are *also*
+            # alerts above.  Drained from the engine (single-threaded here
+            # under the capture lock, so ordering is by flow completion).
+            for event in self._detection_engine.pop_ml_events():
+                self._enqueue("ml_classification", event)
         except Exception:  # pragma: no cover - never let capture die
             logger.exception("Failed to process a captured packet")
 
@@ -1070,6 +1107,7 @@ class CaptureManager:
                 "reset": "session_reset",
                 "alert": "alert",
                 "alerts_cleared": "alerts_cleared",
+                "ml_classification": "ml_classification",
             }
             return {"event": mapping.get(kind, kind), "data": payload}
 
@@ -1080,6 +1118,7 @@ class CaptureManager:
             "reset": "reset",
             "alert": "alert",
             "alerts_cleared": "alerts_cleared",
+            "ml_classification": "ml_classification",
         }
         message_type = mapping.get(kind, kind)
 
@@ -1088,6 +1127,8 @@ class CaptureManager:
         if kind == "alert":
             # Mirrors the packet shape: {"type":"alert","alert":{...}}.
             return {"type": message_type, "alert": payload}
+        if kind == "ml_classification":
+            return {"type": message_type, "classification": payload}
         if kind == "stats":
             return {"type": message_type, "stats": payload}
         if kind == "status":

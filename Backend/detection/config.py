@@ -209,6 +209,35 @@ class DetectionConfig:
     ml_flow_max_tracked: int = 4096
     ml_flow_sweep_interval_packets: int = 512
 
+    # ------------------------------------------------------------------
+    # Supervised ML threat classification (detection/ml/classifier.py)
+    # ------------------------------------------------------------------
+    # A multi-class classifier trained (in Google Colab, on
+    # NF-UNSW-NB15-v2) to predict a flow's category: Benign, DoS,
+    # Reconnaissance, Exploits, ... (exact label set comes from
+    # label_mapping.json in the artifacts).  It runs on completed flows
+    # from the same aggregator/schema as the Isolation Forest flow mode,
+    # alongside -- never instead of -- the rules and the anomaly detector.
+    # Disabled by default; no artifacts ship in the repo, so enabling it
+    # without trained artifacts simply stays silent.
+
+    ml_classifier_enabled: bool = False
+    ml_classifier_model_path: str = "Backend/detection/ml/threat_classifier.joblib"
+    ml_classifier_preprocessing_path: str = (
+        "Backend/detection/ml/classifier_preprocessing_pipeline.joblib"
+    )
+    ml_classifier_feature_config_path: str = (
+        "Backend/detection/ml/classifier_feature_config.json"
+    )
+    ml_classifier_label_mapping_path: str = (
+        "Backend/detection/ml/label_mapping.json"
+    )
+    # Confidence gate: below this max-probability the prediction is
+    # reported as "uncertain" (counted, broadcast, but no alert stored and
+    # no category asserted).  0.60 is a deliberately conservative start;
+    # tune from notebook 06's reliability analysis, not by gut feeling.
+    ml_classifier_min_confidence: float = 0.60
+
 
 # The single production configuration.  CaptureManager builds its engine
 # from this object; tests construct their own with dataclasses.replace().
