@@ -1,0 +1,75 @@
+--- 06_supervised_evaluation.ipynb cell 2 ---
+Python: 3.14.8
+scikit-learn: 1.10.0
+--- 06_supervised_evaluation.ipynb cell 3 ---
+Artifacts directory: /home/hicham/.cache/npa/run/supervised
+Feature order: 21/21 match the canonical schema
+Labels: ['Analysis', 'Backdoor', 'Benign', 'DoS', 'Exploits', 'Fuzzers', 'Generic', 'Reconnaissance', 'Shellcode', 'Worms']
+Model: hist_gradient_boosting | sklearn: 1.10.0 | trained: 2026-12-14T13:36:58.641924+00:00
+Selected hyperparameters: {'max_iter': 300, 'learning_rate': 0.06, 'max_leaf_nodes': 63, 'max_depth': None, 'min_samples_leaf': 20, 'max_features': 1.0, 'class_weight': None}
+Using held-out test split: /home/hicham/.cache/npa/run/test_split.csv (14,596 rows)
+
+Test support per class:
+category
+Benign            9487
+Exploits          3074
+Fuzzers           1029
+DoS                476
+Generic            278
+Reconnaissance      98
+Analysis            66
+Shellcode           44
+Backdoor            35
+Worms                9
+--- 06_supervised_evaluation.ipynb cell 4 ---
+accuracy      = 0.8319
+macro-F1      = 0.4835
+weighted-F1   = 0.8591
+benign-FPR    = 0.1107 (1050/9487)
+transform     = 0.035s for 14,596 rows
+inference     = 0.074s for 14,596 flows = 0.005 ms/flow (Colab CPU)
+
+Per-class precision / recall / F1 / support:
+                precision  recall      f1  support
+class                                             
+Analysis           0.1091  0.7424  0.1903       66
+Backdoor           0.1667  0.6571  0.2659       35
+Benign             0.9988  0.8893  0.9409     9487
+DoS                0.3485  0.5777  0.4348      476
+Exploits           0.8938  0.7232  0.7995     3074
+Fuzzers            0.6009  0.8047  0.6880     1029
+Generic            0.5175  0.7446  0.6106      278
+Reconnaissance     0.2648  0.6837  0.3818       98
+Shellcode          0.1189  0.6136  0.1993       44
+Worms              0.2143  0.6667  0.3243        9
+--- 06_supervised_evaluation.ipynb cell 5 ---
+
+Confusion matrix (rows=true, cols=predicted):
+                Analysis  Backdoor  Benign  DoS  Exploits  Fuzzers  Generic  Reconnaissance  Shellcode  Worms
+Analysis              49         6       3    6         2        0        0               0          0      0
+Backdoor               0        23       0    1         1        0        1               4          5      0
+Benign               296         5    8437   85       126      436       25              47         30      0
+DoS                   22        17       0  275        87       18       16              22         13      6
+Exploits              75        34       4  385      2223       83      121              82         58      9
+Fuzzers                6        22       2   19        26      828       28              19         76      3
+Generic                0        14       0   18        20       10      207               1          7      1
+Reconnaissance         1        12       1    0         0        1        2              67         11      3
+Shellcode              0         5       0    0         0        2        0              10         27      0
+Worms                  0         0       0    0         2        0        0               1          0      6
+--- 06_supervised_evaluation.ipynb cell 6 ---
+Accuracy inside confidence buckets (backend gate is 0.60):
+  [0.00, 0.40): n=    442 accuracy=0.2851
+  [0.40, 0.50): n=    653 accuracy=0.3767
+  [0.50, 0.60): n=    764 accuracy=0.4634
+  [0.60, 0.80): n=  1,909 accuracy=0.6386
+  [0.80, 0.95): n=  1,928 accuracy=0.7064
+  [0.95, 1.01): n=  8,900 accuracy=0.9927
+
+Rare-class focus (no hiding of zero support):
+  Worms: support=9 recall=0.6667 F1=0.3243 most-predicted-as=Worms
+  Shellcode: support=44 recall=0.6136 F1=0.1993 most-predicted-as=Shellcode
+  Backdoor: support=35 recall=0.6571 F1=0.2659 most-predicted-as=Backdoor
+--- 06_supervised_evaluation.ipynb cell 7 ---
+Wrote /home/hicham/.cache/npa/run/supervised/evaluation_results.json
+Recorded training timing: {'dataset_load': 3.1, 'preprocessing': 0.2, 'candidates': {'random_forest': 2.3, 'extra_trees': 1.5, 'hist_gradient_boosting': 1.9}}
+PEAK_RSS_GB 0.22

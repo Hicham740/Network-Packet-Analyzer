@@ -22,5 +22,6 @@
     "NUM_PKTS_1024_TO_1514_BYTES",
     "TCP_WIN_MAX_IN",
     "TCP_WIN_MAX_OUT"
-  ]
+  ],
+  "note": "Canonical schema -- must match Backend/detection/ml/flow_features.py exactly."
 }

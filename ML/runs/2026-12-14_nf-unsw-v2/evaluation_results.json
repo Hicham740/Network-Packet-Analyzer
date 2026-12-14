@@ -1,0 +1,215 @@
+{
+  "test_path": "/home/hicham/.cache/npa/run/test_split.csv",
+  "test_rows": 14596,
+  "accuracy": 0.8319,
+  "macro_f1": 0.4835,
+  "weighted_f1": 0.8591,
+  "benign_fpr": 0.1107,
+  "per_class": {
+    "Analysis": {
+      "precision": 0.1091,
+      "recall": 0.7424,
+      "f1": 0.1903,
+      "support": 66
+    },
+    "Backdoor": {
+      "precision": 0.1667,
+      "recall": 0.6571,
+      "f1": 0.2659,
+      "support": 35
+    },
+    "Benign": {
+      "precision": 0.9988,
+      "recall": 0.8893,
+      "f1": 0.9409,
+      "support": 9487
+    },
+    "DoS": {
+      "precision": 0.3485,
+      "recall": 0.5777,
+      "f1": 0.4348,
+      "support": 476
+    },
+    "Exploits": {
+      "precision": 0.8938,
+      "recall": 0.7232,
+      "f1": 0.7995,
+      "support": 3074
+    },
+    "Fuzzers": {
+      "precision": 0.6009,
+      "recall": 0.8047,
+      "f1": 0.688,
+      "support": 1029
+    },
+    "Generic": {
+      "precision": 0.5175,
+      "recall": 0.7446,
+      "f1": 0.6106,
+      "support": 278
+    },
+    "Reconnaissance": {
+      "precision": 0.2648,
+      "recall": 0.6837,
+      "f1": 0.3818,
+      "support": 98
+    },
+    "Shellcode": {
+      "precision": 0.1189,
+      "recall": 0.6136,
+      "f1": 0.1993,
+      "support": 44
+    },
+    "Worms": {
+      "precision": 0.2143,
+      "recall": 0.6667,
+      "f1": 0.3243,
+      "support": 9
+    }
+  },
+  "confusion_matrix_labels": [
+    "Analysis",
+    "Backdoor",
+    "Benign",
+    "DoS",
+    "Exploits",
+    "Fuzzers",
+    "Generic",
+    "Reconnaissance",
+    "Shellcode",
+    "Worms"
+  ],
+  "confusion_matrix": [
+    [
+      49,
+      6,
+      3,
+      6,
+      2,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      23,
+      0,
+      1,
+      1,
+      0,
+      1,
+      4,
+      5,
+      0
+    ],
+    [
+      296,
+      5,
+      8437,
+      85,
+      126,
+      436,
+      25,
+      47,
+      30,
+      0
+    ],
+    [
+      22,
+      17,
+      0,
+      275,
+      87,
+      18,
+      16,
+      22,
+      13,
+      6
+    ],
+    [
+      75,
+      34,
+      4,
+      385,
+      2223,
+      83,
+      121,
+      82,
+      58,
+      9
+    ],
+    [
+      6,
+      22,
+      2,
+      19,
+      26,
+      828,
+      28,
+      19,
+      76,
+      3
+    ],
+    [
+      0,
+      14,
+      0,
+      18,
+      20,
+      10,
+      207,
+      1,
+      7,
+      1
+    ],
+    [
+      1,
+      12,
+      1,
+      0,
+      0,
+      1,
+      2,
+      67,
+      11,
+      3
+    ],
+    [
+      0,
+      5,
+      0,
+      0,
+      0,
+      2,
+      0,
+      10,
+      27,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      1,
+      0,
+      6
+    ]
+  ],
+  "inference_ms_per_flow": 0.005,
+  "recorded_training_timing": {
+    "dataset_load": 3.1,
+    "preprocessing": 0.2,
+    "candidates": {
+      "random_forest": 2.3,
+      "extra_trees": 1.5,
+      "hist_gradient_boosting": 1.9
+    }
+  },
+  "note": "Held-out NF-UNSW-NB15-v2 test split. Public-dataset metrics do not guarantee live performance; a classification is not proof of attack."
+}

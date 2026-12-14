@@ -1,0 +1,61 @@
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+https://scikit-learn.org/stable/model_persistence.html#security-maintainability-limitations
+==============================================================================
+A/B EVALUATION — previous classifier vs revised classifier
+==============================================================================
+Test flows: 14596 (provided held-out test CSV: /home/hicham/.cache/npa/run/test_split.csv)
+Old model: hist_gradient_boosting (classifier_flow_v1), rates_recomputed=False, batch inference 0.018 ms/flow
+New model: hist_gradient_boosting (classifier_flow_v1), rates_recomputed=True, batch inference 0.006 ms/flow
+
+metric                    OLD        NEW
+accuracy               0.8125     0.8319
+macro_f1               0.3883     0.4835
+weighted_f1            0.8389     0.8591
+benign_fpr             0.1167     0.1107
+ms/flow (batch)         0.018      0.006
+
+class              supp | OLD P/R/F1             | NEW P/R/F1             | dF1
+Analysis             66 | 0.121/0.455/0.192        | 0.109/0.742/0.190        | -0.001
+Backdoor             35 | 0.143/0.343/0.202        | 0.167/0.657/0.266        | +0.064
+Benign             9487 | 1.000/0.883/0.938        | 0.999/0.889/0.941        | +0.003
+DoS                 476 | 0.315/0.284/0.298        | 0.348/0.578/0.435        | +0.137
+Exploits           3074 | 0.848/0.742/0.791        | 0.894/0.723/0.799        | +0.008
+Fuzzers            1029 | 0.516/0.722/0.602        | 0.601/0.805/0.688        | +0.086
+Generic             278 | 0.234/0.673/0.347        | 0.517/0.745/0.611        | +0.264
+Reconnaissance       98 | 0.191/0.837/0.311        | 0.265/0.684/0.382        | +0.071
+Shellcode            44 | 0.090/0.159/0.115        | 0.119/0.614/0.199        | +0.085
+Worms                 9 | 0.071/0.111/0.087        | 0.214/0.667/0.324        | +0.237
+
+Confusion matrix OLD (rows=true, cols=predicted, order above):
+  [30, 4, 0, 12, 9, 8, 2, 0, 0, 1]
+  [1, 12, 0, 0, 2, 3, 5, 12, 0, 0]
+  [159, 10, 8380, 109, 167, 440, 137, 54, 26, 5]
+  [10, 9, 1, 135, 175, 44, 54, 40, 6, 2]
+  [40, 11, 2, 165, 2282, 145, 258, 152, 15, 4]
+  [4, 24, 0, 4, 31, 743, 147, 57, 19, 0]
+  [2, 8, 0, 4, 25, 39, 187, 8, 5, 0]
+  [1, 6, 0, 0, 0, 4, 4, 82, 0, 1]
+  [0, 0, 0, 0, 1, 13, 0, 23, 7, 0]
+  [0, 0, 0, 0, 0, 0, 6, 2, 0, 1]
+Confusion matrix NEW:
+  [49, 6, 3, 6, 2, 0, 0, 0, 0, 0]
+  [0, 23, 0, 1, 1, 0, 1, 4, 5, 0]
+  [296, 5, 8437, 85, 126, 436, 25, 47, 30, 0]
+  [22, 17, 0, 275, 87, 18, 16, 22, 13, 6]
+  [75, 34, 4, 385, 2223, 83, 121, 82, 58, 9]
+  [6, 22, 2, 19, 26, 828, 28, 19, 76, 3]
+  [0, 14, 0, 18, 20, 10, 207, 1, 7, 1]
+  [1, 12, 1, 0, 0, 1, 2, 67, 11, 3]
+  [0, 5, 0, 0, 0, 2, 0, 10, 27, 0]
+  [0, 0, 0, 0, 2, 0, 0, 1, 0, 6]
+
+Agreement on identical flows: 12686/14596 (86.9%)
+Recall improved in: ['Analysis', 'Backdoor', 'Benign', 'DoS', 'Fuzzers', 'Generic', 'Shellcode', 'Worms']
+Recall deteriorated in: ['Exploits', 'Reconnaissance']
+
+CONCLUSION: REVISED BETTER (macro-F1 delta +0.0952, weighted-F1 delta +0.0202)
+Per-flow predictions CSV: /home/hicham/.cache/npa/run/ab_predictions.csv
+

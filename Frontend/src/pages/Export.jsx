@@ -20,6 +20,7 @@ export default function Export() {
   const {
     stats,
     status,
+    buffered,
     exporting,
     lastExport,
     exportError,
@@ -29,7 +30,10 @@ export default function Export() {
 
   const [localError, setLocalError] = useState(null);
   const total = Number(stats.totalPackets) || 0;
-  const disabled = exporting || total === 0;
+  // PCAP export writes the frames still held in the backend buffer.
+  const available = Number(buffered) || total;
+  const evicted = Math.max(0, total - available);
+  const disabled = exporting || available === 0;
 
   const handleExport = async () => {
     setLocalError(null);
@@ -55,7 +59,7 @@ export default function Export() {
                 Packets available
               </div>
               <div className="mt-1 font-mono text-[20px] font-semibold leading-none tabular-nums text-txt">
-                {formatNumber(total)}
+                {formatNumber(available)}
               </div>
               <div className="mt-1 font-mono text-[9px] text-dim">
                 frames in session buffer
@@ -69,7 +73,7 @@ export default function Export() {
                 {formatBytes(stats.totalBytes)}
               </div>
               <div className="mt-1 font-mono text-[9px] text-dim">
-                original captured bytes
+                captured this session
               </div>
             </div>
             <div className="inset-box px-2.5 py-2">
@@ -96,7 +100,7 @@ export default function Export() {
                 export destination
               </div>
               <div className="mt-0.5 truncate font-mono text-[10px] text-muted">
-                backend captures/ directory · session snapshot
+                generated on the backend · streamed to this device
               </div>
             </div>
             <button
@@ -110,7 +114,7 @@ export default function Export() {
             </button>
           </div>
 
-          {total === 0 && (
+          {available === 0 && (
             <p className="mt-2 inset-box px-2.5 py-2 font-mono text-[9px] text-dim">
               No frames are available. Start a capture and let traffic accumulate
               before exporting.
@@ -175,8 +179,8 @@ export default function Export() {
         </Panel>
 
         <Panel
-          title="Buffer composition"
-          meta="frames included in the snapshot"
+          title="Session composition"
+          meta="protocol mix across the session"
           bodyClassName="p-3"
         >
           {total > 0 ? (
@@ -222,8 +226,11 @@ export default function Export() {
           )}
           <p className="mt-2 border-t border-edge/70 pt-1.5 font-mono text-[9px] leading-4 text-dim">
             Table display filters and the capture filter do not remove frames
-            already retained by the backend. The export includes the full session
-            buffer.
+            already retained by the backend. The export contains the{" "}
+            {formatNumber(available)} most recent frames
+            {evicted > 0
+              ? `; ${formatNumber(evicted)} older ones were evicted from memory.`
+              : "."}
           </p>
         </Panel>
         </div>
@@ -262,8 +269,8 @@ export default function Export() {
                   hostnames and private addresses.
                 </p>
                 <p>
-                  Exported files are written on the machine running the FastAPI
-                  backend, never inside the browser sandbox.
+                  The backend writes a temporary file on its host and streams it to
+                  your browser. Download it to keep a copy.
                 </p>
               </div>
             </div>
@@ -287,6 +294,10 @@ export default function Export() {
           </div>
           <div className="kv-row">
             <span className="kv-key">Retained frames</span>
+            <span className="kv-val">{formatNumber(available)}</span>
+          </div>
+          <div className="kv-row">
+            <span className="kv-key">Session frames</span>
             <span className="kv-val">{formatNumber(total)}</span>
           </div>
           <div className="kv-row">

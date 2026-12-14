@@ -58,7 +58,7 @@ export default function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/statistics" element={<Statistics />} />
             <Route path="/threat-detection" element={<ThreatDetection />} />
-            {/* ML Classification now lives as a tab inside Threat Detection. */}
+            {/* Supervised ML classification lives inside the Threat Detection page. */}
             <Route path="/ml-detection" element={<Navigate to="/threat-detection" replace />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/export" element={<Export />} />

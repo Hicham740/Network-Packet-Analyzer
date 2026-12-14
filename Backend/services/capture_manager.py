@@ -41,6 +41,34 @@ from services.serialization import (
 logger = logging.getLogger(__name__)
 
 
+# The API keeps the most recent packets in memory so the UI can page through
+# them and export a PCAP.  A long capture must not grow without bound, so the
+# retention buffers are capped: once the cap is reached the oldest packets are
+# evicted and counted as dropped *from the buffer* (they still count towards
+# the session totals and statistics).  Set NPA_MAX_BUFFERED_PACKETS to change
+# the cap; values below 1 are ignored.
+_DEFAULT_MAX_BUFFERED_PACKETS = 20_000
+
+
+def _max_buffered_packets() -> int:
+    raw = os.environ.get("NPA_MAX_BUFFERED_PACKETS", "").strip()
+    if not raw:
+        return _DEFAULT_MAX_BUFFERED_PACKETS
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning(
+            "Ignoring invalid NPA_MAX_BUFFERED_PACKETS=%r", raw
+        )
+        return _DEFAULT_MAX_BUFFERED_PACKETS
+    if value < 1:
+        logger.warning(
+            "Ignoring NPA_MAX_BUFFERED_PACKETS=%r (must be >= 1)", raw
+        )
+        return _DEFAULT_MAX_BUFFERED_PACKETS
+    return value
+
+
 class CaptureManagerError(Exception):
     """Error that maps cleanly onto an HTTP response."""
 
@@ -331,9 +359,17 @@ class CaptureManager:
         self._protocol = "ALL"
         self._packet_limit = 0
 
-        self._packets: list[Any] = []
-        self._summaries: list[dict[str, Any]] = []
+        self._max_buffered = _max_buffered_packets()
+        self._packets: collections.deque[Any] = collections.deque(
+            maxlen=self._max_buffered
+        )
+        self._summaries: collections.deque[dict[str, Any]] = (
+            collections.deque(maxlen=self._max_buffered)
+        )
         self._details: dict[int, dict[str, Any]] = {}
+        # Monotonic counters for the current session: packets are numbered
+        # 1.._total_packets even after older ones age out of the buffer.
+        self._total_packets = 0
         self._statistics = TrafficStatistics()
 
         # Rule-based threat detection.  The engine only *observes* packets
@@ -441,10 +477,31 @@ class CaptureManager:
         end = self._stopped_at if self._stopped_at is not None else time.time()
         return max(0.0, end - self._started_at)
 
+    def _reset_packet_buffers_locked(self) -> None:
+        """Drop retained packets and restart packet numbering."""
+
+        self._packets = collections.deque(maxlen=self._max_buffered)
+        self._summaries = collections.deque(maxlen=self._max_buffered)
+        self._details = {}
+        self._total_packets = 0
+
+    def _evict_cached_details_locked(self) -> None:
+        """Forget cached details for packets that left the buffer."""
+
+        if not self._details:
+            return
+        first_retained = self._total_packets - len(self._packets) + 1
+        for packet_id in [
+            packet_id
+            for packet_id in self._details
+            if packet_id < first_retained
+        ]:
+            del self._details[packet_id]
+
     def _status_locked(self) -> dict[str, Any]:
         state = self._state
         duration = self._duration_locked()
-        total = len(self._packets)
+        total = self._total_packets
         return {
             # ``status`` is the required API field, ``state`` is used by the
             # existing React client.
@@ -455,7 +512,8 @@ class CaptureManager:
             "packet_limit": self._packet_limit,
             "total_packets": total,
             "captured": total,
-            "buffered": total,
+            "buffered": len(self._packets),
+            "dropped": total - len(self._packets),
             "started_at": self._started_at,
             "stopped_at": self._stopped_at,
             "duration": duration,
@@ -541,7 +599,7 @@ class CaptureManager:
         after: int | None = None,
     ) -> dict[str, Any]:
         with self._lock:
-            items = self._summaries
+            items = list(self._summaries)
 
             if after is not None:
                 items = [item for item in items if item["number"] > after]
@@ -552,29 +610,39 @@ class CaptureManager:
                     item for item in items if item["protocol"] == selected
                 ]
 
-            total = len(self._summaries)
+            total = self._total_packets
             buffered = len(self._summaries)
             window = items[offset : offset + limit] if limit else items[offset:]
 
             return {
                 "total": total,
                 "buffered": buffered,
-                "dropped": 0,
+                # Packets evicted from the in-memory buffer once it reached
+                # its cap -- not capture-level drops.
+                "dropped": total - buffered,
                 "packets": [dict(item) for item in window],
             }
 
     def get_packet(self, packet_id: int) -> dict[str, Any]:
         with self._lock:
-            if packet_id < 1 or packet_id > len(self._packets):
+            first_retained = self._total_packets - len(self._packets) + 1
+
+            if packet_id < 1 or packet_id > self._total_packets:
                 raise CaptureManagerError(
                     f"Packet {packet_id} was not found in the current session.",
+                    status_code=404,
+                )
+            if packet_id < first_retained:
+                raise CaptureManagerError(
+                    f"Packet {packet_id} is no longer retained; only the most "
+                    f"recent {len(self._packets)} packets are buffered.",
                     status_code=404,
                 )
 
             cached = self._details.get(packet_id)
             if cached is None:
                 cached = packet_detail(
-                    self._packets[packet_id - 1], packet_id
+                    self._packets[packet_id - first_retained], packet_id
                 )
                 self._details[packet_id] = cached
             return cached
@@ -755,9 +823,7 @@ class CaptureManager:
             self._interface = selected_interface
             self._protocol = selected_protocol
             self._packet_limit = limit
-            self._packets = []
-            self._summaries = []
-            self._details = {}
+            self._reset_packet_buffers_locked()
             self._statistics = TrafficStatistics()
             # Fresh detection state per session: baselines learned from a
             # previous capture must not leak into this one.
@@ -908,9 +974,7 @@ class CaptureManager:
             self._interface = None
             self._protocol = "ALL"
             self._packet_limit = 0
-            self._packets = []
-            self._summaries = []
-            self._details = {}
+            self._reset_packet_buffers_locked()
             self._statistics = TrafficStatistics()
             # Clearing a session also clears its alerts and rule baselines.
             self._detection_engine.reset()
@@ -948,7 +1012,7 @@ class CaptureManager:
         with self._lock:
             if self._state != "capturing":
                 return True
-            if self._packet_limit and len(self._packets) >= self._packet_limit:
+            if self._packet_limit and self._total_packets >= self._packet_limit:
                 return True
             return False
 
@@ -963,7 +1027,7 @@ class CaptureManager:
                 if not filter_packet(packet, self._protocol):
                     return
 
-                number = len(self._packets) + 1
+                number = self._total_packets + 1
                 summary = packet_summary(packet, number)
                 self._statistics.update(packet)
                 # Threat detection observes the same accepted packet.  It
@@ -973,13 +1037,17 @@ class CaptureManager:
                 # The returned list contains only alerts that passed
                 # deduplication and were actually stored.
                 new_alerts = self._detection_engine.process(packet)
+                self._total_packets = number
                 self._packets.append(packet)
                 self._summaries.append(summary)
+                # deque(maxlen=...) evicted the oldest entries if the buffer
+                # was full; drop their cached details too.
+                self._evict_cached_details_locked()
 
                 now = time.monotonic()
                 emit_stats = (
                     now - self._last_stats_emit >= 0.5
-                    or len(self._packets) == 1
+                    or number == 1
                 )
                 if emit_stats:
                     self._last_stats_emit = now

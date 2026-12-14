@@ -218,8 +218,9 @@ class DetectionConfig:
     # label_mapping.json in the artifacts).  It runs on completed flows
     # from the same aggregator/schema as the Isolation Forest flow mode,
     # alongside -- never instead of -- the rules and the anomaly detector.
-    # Disabled by default; no artifacts ship in the repo, so enabling it
-    # without trained artifacts simply stays silent.
+    # Disabled by default; the repository ships revised artifacts in
+    # Backend/detection/ml/, so enabling it loads them (and stays silent if
+    # any required artifact is missing or incompatible).
 
     ml_classifier_enabled: bool = False
     ml_classifier_model_path: str = "Backend/detection/ml/threat_classifier.joblib"

@@ -1,0 +1,114 @@
+--- 05_supervised_training.ipynb cell 2 ---
+Python: 3.14.8
+scikit-learn: 1.10.0
+--- 05_supervised_training.ipynb cell 3 ---
+--- 05_supervised_training.ipynb cell 4 ---
+Dataset file: /home/hicham/.cache/npa/run/NF-UNSW-NB15-v2.csv 
+Loaded: (2390275, 45) | label: Label | attack: Attack
+
+Class distribution BEFORE preprocessing (raw rows):
+category
+Benign            2295222
+Exploits            31551
+Fuzzers             22310
+Generic             16560
+Reconnaissance      12779
+DoS                  5794
+Analysis             2299
+Backdoor             2169
+Shellcode            1427
+Worms                 164
+--- 05_supervised_training.ipynb cell 5 ---
+Rows with at least one non-finite feature (median-imputed later): 0
+Dropped 2,292,943 exact duplicate rows; 97,332 remain.
+
+Class distribution AFTER deduplication/preprocessing:
+category
+Benign            63259
+Exploits          20573
+Fuzzers            6616
+DoS                3211
+Generic            1901
+Reconnaissance      688
+Analysis            443
+Shellcode           292
+Backdoor            286
+Worms                63
+Grouping by 5-tuple: ['IPV4_SRC_ADDR', 'IPV4_DST_ADDR', 'L4_SRC_PORT', 'L4_DST_PORT', 'PROTOCOL']
+Group leakage check: OK (no 5-tuple straddles splits)
+
+train/val/test rows: 68,136 / 14,600 / 14,596
+
+Test support per class:
+category
+Benign            9487
+Exploits          3074
+Fuzzers           1029
+DoS                476
+Generic            278
+Reconnaissance      98
+Analysis            66
+Shellcode           44
+Backdoor            35
+Worms                9
+Wrote /home/hicham/.cache/npa/run/test_split.csv: 14596 rows
+--- 05_supervised_training.ipynb cell 6 ---
+Pipeline fitted on train only (0.2s)
+Shapes: (68136, 21) (14600, 21) (14596, 21)
+--- 05_supervised_training.ipynb cell 7 ---
+On the full 2.39M-row dataset the two 200-tree forests are the slow, RAM-heavy candidates; HGB is the fastest. Use a High-RAM runtime if Colab restarts during random_forest/extra_trees.
+random_forest          macro-F1=0.4367 weighted-F1=0.8660 fit=2.3s
+extra_trees            macro-F1=0.4305 weighted-F1=0.8592 fit=1.5s
+hist_gradient_boosting macro-F1=0.4912 weighted-F1=0.8569 fit=1.9s
+
+Selected (validation macro-F1): hist_gradient_boosting
+--- 05_supervised_training.ipynb cell 8 ---
+accuracy=0.8319 macro-F1=0.4835 weighted-F1=0.8591 benign-FPR=0.1107
+                precision    recall  f1-score   support
+
+      Analysis     0.1091    0.7424    0.1903        66
+      Backdoor     0.1667    0.6571    0.2659        35
+        Benign     0.9988    0.8893    0.9409      9487
+           DoS     0.3485    0.5777    0.4348       476
+      Exploits     0.8938    0.7232    0.7995      3074
+       Fuzzers     0.6009    0.8047    0.6880      1029
+       Generic     0.5175    0.7446    0.6106       278
+Reconnaissance     0.2648    0.6837    0.3818        98
+     Shellcode     0.1189    0.6136    0.1993        44
+         Worms     0.2143    0.6667    0.3243         9
+
+      accuracy                         0.8319     14596
+     macro avg     0.4233    0.7103    0.4835     14596
+  weighted avg     0.9042    0.8319    0.8591     14596
+
+inference: 0.045s for 14,596 flows = 0.003 ms/flow (Colab CPU)
+
+Per-class table (every model class, including zero-support):
+                precision  recall      f1  support
+Analysis           0.1091  0.7424  0.1903     66.0
+Backdoor           0.1667  0.6571  0.2659     35.0
+Benign             0.9988  0.8893  0.9409   9487.0
+DoS                0.3485  0.5777  0.4348    476.0
+Exploits           0.8938  0.7232  0.7995   3074.0
+Fuzzers            0.6009  0.8047  0.6880   1029.0
+Generic            0.5175  0.7446  0.6106    278.0
+Reconnaissance     0.2648  0.6837  0.3818     98.0
+Shellcode          0.1189  0.6136  0.1993     44.0
+Worms              0.2143  0.6667  0.3243      9.0
+--- 05_supervised_training.ipynb cell 9 ---
+ZIP verified (5 files at root): ['classifier_feature_config.json', 'classifier_preprocessing_pipeline.joblib', 'label_mapping.json', 'model_metadata.json', 'threat_classifier.joblib']
+Artifacts reload cleanly and are mutually consistent.
+
+Artifacts produced:
+  classifier_feature_config.json                     0.6 KB
+  classifier_preprocessing_pipeline.joblib           2.0 KB
+  label_mapping.json                                 0.2 KB
+  model_metadata.json                                7.4 KB
+  threat_classifier.joblib                        2903.5 KB
+
+Zip: /home/hicham/.cache/npa/run/artifacts.zip (1.2 MB)
+Test split: /home/hicham/.cache/npa/run/test_split.csv
+--- 05_supervised_training.ipynb cell 10 ---
+Download helper unavailable: No module named 'google'
+Use the Files panel: right-click /home/hicham/.cache/npa/run/artifacts.zip and /home/hicham/.cache/npa/run/test_split.csv -> Download.
+PEAK_RSS_GB 2.26

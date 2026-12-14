@@ -439,6 +439,39 @@ def test_packets_details_and_statistics(client, fake_capture):
     assert stats["percentages"]["TCP"] == pytest.approx(100 / 3)
 
 
+def test_packet_buffer_cap_evicts_oldest(client, fake_capture, monkeypatch):
+    """A long capture must not grow the in-memory packet buffer without bound."""
+
+    monkeypatch.setattr(capture_manager, "_max_buffered", 2)
+    client.post(
+        "/api/capture/start", json={"interface": "lo", "protocol": "ALL"}
+    )
+    wait_for_packets(client, 3)
+    client.post("/api/capture/stop")
+
+    status = client.get("/api/capture/status").json()
+    assert status["total_packets"] == 3
+    assert status["buffered"] == 2
+    assert status["dropped"] == 1
+
+    data = client.get("/api/packets").json()
+    assert data["total"] == 3
+    assert data["buffered"] == 2
+    assert data["dropped"] == 1
+    # The two most recent packets survive, still carrying session numbers.
+    assert [packet["number"] for packet in data["packets"]] == [2, 3]
+
+    # Evicted packets are gone; retained ones keep working.
+    assert client.get("/api/packets/1").status_code == 404
+    detail = client.get("/api/packets/2").json()
+    assert detail["number"] == 2
+    assert detail["protocol"] == "DNS"
+
+    # Session statistics still describe the whole capture, not the buffer.
+    stats = client.get("/api/statistics").json()
+    assert stats["total_packets"] == 3
+
+
 def test_capture_protocol_filter(client, fake_capture):
     response = client.post(
         "/api/capture/start", json={"interface": "lo", "protocol": "DNS"}

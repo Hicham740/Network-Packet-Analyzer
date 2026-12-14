@@ -105,9 +105,17 @@ ehthumbs.db
 desktop.ini
 
 test*
+# Held-out split exported by notebook 05 is a deliverable, keep it tracked
+!ML/runs/**/test_split.csv
 # Keep the FastAPI test suite and dependency manifest tracked
+!Backend/tests/
+!Backend/tests/**/*.py
+!Backend/tests/**/*.md
 !Backend/test_api.py
 !Backend/test_dns.py
+!Backend/test_analyser.py
+!Backend/test_filter.py
+!Backend/test_stats.py
 /*.txt
 !Backend/requirements.txt
 

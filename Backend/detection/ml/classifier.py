@@ -104,8 +104,11 @@ def load_classifier_artifacts(config: DetectionConfig) -> dict | None:
     Validation is strict because a feature mismatch must never silently
     produce predictions: the feature_config list must equal
     FLOW_FEATURE_NAMES exactly (names and order), the label mapping must
-    cover exactly the model's classes, and the model must expose
-    ``predict_proba`` (confidence is part of the contract).
+    cover exactly the model's classes, a bare estimator must have its
+    preprocessing pipeline sidecar, and the model must expose
+    ``predict_proba`` (confidence is part of the contract).  Missing or
+    invalid sidecars therefore disable the classifier instead of risking
+    predictions on the wrong feature representation.
     """
 
     model_path = config.ml_classifier_model_path
@@ -128,53 +131,70 @@ def load_classifier_artifacts(config: DetectionConfig) -> dict | None:
 
     # A full Pipeline exported as one file is accepted too (pipeline=None then).
     pipeline = None
-    if not hasattr(model, "steps"):  # bare estimator: load sidecar pipeline
+    if not hasattr(model, "steps"):  # bare estimator: sidecar pipeline is required
         pre_path = config.ml_classifier_preprocessing_path
-        if pre_path and os.path.exists(pre_path):
-            try:
-                _install_pickle_compat_shims()
-                pipeline = joblib.load(pre_path)
-                _patch_cross_version_pipeline(pipeline)
-            except Exception:
-                logger.exception("Failed to load classifier pipeline at %s; disabled", pre_path)
-                return None
+        if not pre_path or not os.path.exists(pre_path):
+            logger.warning(
+                "Classifier preprocessing pipeline missing at %s; disabled "
+                "(a bare estimator cannot be applied to raw features)",
+                pre_path,
+            )
+            return None
+        try:
+            _install_pickle_compat_shims()
+            pipeline = joblib.load(pre_path)
+            _patch_cross_version_pipeline(pipeline)
+        except Exception:
+            logger.exception("Failed to load classifier pipeline at %s; disabled", pre_path)
+            return None
+        if not hasattr(pipeline, "transform"):
+            logger.warning(
+                "Classifier pipeline at %s has no transform(); disabled", pre_path
+            )
+            return None
 
     labels = [str(c) for c in getattr(model, "classes_", [])]
+    if not labels:
+        logger.warning("Threat classifier at %s exposes no classes_; disabled", model_path)
+        return None
+
     fc_path = config.ml_classifier_feature_config_path
-    if fc_path and os.path.exists(fc_path):
-        try:
-            with open(fc_path, encoding="utf-8") as fh:
-                feature_config = json.load(fh)
-            if feature_config.get("feature_names") != FLOW_FEATURE_NAMES:
-                logger.warning(
-                    "Classifier feature_config at %s does not match canonical flow schema; disabled",
-                    fc_path,
-                )
-                return None
-        except Exception:
-            logger.exception("Failed to read classifier feature config at %s; disabled", fc_path)
+    if not fc_path or not os.path.exists(fc_path):
+        logger.warning("Classifier feature config missing at %s; disabled", fc_path)
+        return None
+    try:
+        with open(fc_path, encoding="utf-8") as fh:
+            feature_config = json.load(fh)
+        if feature_config.get("feature_names") != FLOW_FEATURE_NAMES:
+            logger.warning(
+                "Classifier feature_config at %s does not match canonical flow schema; disabled",
+                fc_path,
+            )
             return None
-    elif labels == []:
+    except Exception:
+        logger.exception("Failed to read classifier feature config at %s; disabled", fc_path)
         return None
 
     benign_label = "Benign"
     lm_path = config.ml_classifier_label_mapping_path
-    if lm_path and os.path.exists(lm_path):
-        try:
-            with open(lm_path, encoding="utf-8") as fh:
-                mapping = json.load(fh)
-            mapped_labels = [str(x) for x in mapping.get("labels", [])]
-            benign_label = str(mapping.get("benign_label", benign_label))
-            if mapped_labels and set(mapped_labels) != set(labels):
-                logger.warning(
-                    "label_mapping.json labels %r != model classes %r; disabled",
-                    mapped_labels,
-                    labels,
-                )
-                return None
-        except Exception:
-            logger.exception("Failed to read label mapping at %s; disabled", lm_path)
+    if not lm_path or not os.path.exists(lm_path):
+        logger.warning("Classifier label mapping missing at %s; disabled", lm_path)
+        return None
+    try:
+        with open(lm_path, encoding="utf-8") as fh:
+            mapping = json.load(fh)
+        mapped_labels = [str(x) for x in mapping.get("labels", [])]
+        benign_label = str(mapping.get("benign_label", benign_label))
+        if not mapped_labels or set(mapped_labels) != set(labels):
+            logger.warning(
+                "label_mapping.json labels %r != model classes %r; disabled",
+                mapped_labels,
+                labels,
+            )
             return None
+    except Exception:
+        logger.exception("Failed to read label mapping at %s; disabled", lm_path)
+        return None
 
     metadata = {}
     meta_path = os.path.join(os.path.dirname(os.path.abspath(model_path)), "model_metadata.json")

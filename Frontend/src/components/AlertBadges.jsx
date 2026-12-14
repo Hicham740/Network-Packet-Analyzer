@@ -70,6 +70,8 @@ const THREAT_TYPE_LABELS = {
   syn_flood: "SYN flood",
   arp_spoofing: "ARP spoofing",
   traffic_spike: "Traffic spike",
+  ml_anomaly: "ML anomaly",
+  ml_classification: "Supervised classification",
 };
 
 export function threatTypeLabel(threatType) {
@@ -88,6 +90,8 @@ export function threatTypeColor(threatType) {
     syn_flood: "#e06bb3",
     arp_spoofing: "#e06bb3",
     traffic_spike: "#d9a03c",
+    ml_anomaly: "#a580f5",
+    ml_classification: "#3ac7d6",
   };
   return known[threatType] || protocolColor(threatType);
 }

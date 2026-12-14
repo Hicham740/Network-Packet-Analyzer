@@ -5,12 +5,18 @@ Compares two trained model artifact sets on the *same* held-out flows:
     PYTHONPATH=Backend Backend/venv/bin/python -m detection.ml.evaluate_ab \
         --old-dir Backend/detection/ml \
         --new-dir /path/to/revised_artifacts \
-        --test-csv /path/to/heldout_test.csv \
+        --test-csv /path/to/test_split.csv \
         --out-prefix ab_report
+
+``--test-csv`` should be the `test_split.csv` exported by notebook 05: the
+authoritative group-isolated held-out split. Do not rebuild a different
+split and compare its metrics to notebook 06's -- different rows are not
+comparable.
 
 (or run a full dataset CSV with --dataset instead of --test-csv; the
 script then rebuilds the revised pipeline's group-isolated test split
-with the same seed/algorithm — see the leakage caveat in the report).
+with the same seed/algorithm. That path does not dedupe exactly like the
+notebook, so prefer --test-csv -- see the leakage caveat in the report.)
 
 Contract points this script enforces:
 
@@ -21,10 +27,11 @@ Contract points this script enforces:
   its metadata says training did so (the previous model trained on the
   exporter's SECOND_BYTES columns; the revised model on recomputed ones).
 * Selection/training data is never used: supply a held-out test CSV
-  (notebook 06's test split) for a clean comparison.  With --dataset the
-  script reconstructs the revised group split — note the *previous* model
-  may have trained on rows that land in that split (its random subsample
-  came from the same dataset), which the report flags explicitly.
+  (notebook 05's exported `test_split.csv`) for a clean comparison.  With
+  --dataset the script reconstructs the revised group split — note the
+  *previous* model may have trained on rows that land in that split (its
+  random subsample came from the same dataset), which the report flags
+  explicitly.
 * Metrics: accuracy, macro/weighted F1, per-class P/R/F1 + support,
   confusion matrices, benign FPR, batch inference ms/flow.
 * Conclusion rule (fixed in advance, not tuned to the outcome):
@@ -146,6 +153,22 @@ def load_rows(path: str) -> list[dict]:
         return list(csv.DictReader(fh))
 
 
+def _row_label(row: dict) -> str:
+    """True label for a test row: derived ``category`` first, else re-derive.
+
+    Notebook 05 exports ``test_split.csv`` with the already-derived
+    ``category`` column but *without* the raw ``Label``/``Attack`` columns.
+    Falling back to ``label_for_row`` on such a file would silently label
+    every row "Benign" (Label missing -> 0), which is exactly the mistake
+    this helper prevents.
+    """
+
+    category = row.get("category")
+    if category is not None and str(category).strip():
+        return str(category).strip()
+    return label_for_row(row)
+
+
 def group_test_rows(rows: list[dict], random_state: int = 42) -> tuple[list[dict], list[str]]:
     """Rebuild the revised pipeline's group-isolated TEST split from full data.
 
@@ -155,7 +178,7 @@ def group_test_rows(rows: list[dict], random_state: int = 42) -> tuple[list[dict
     model afterwards (each model gets its own rate definition).
     """
 
-    labels = [label_for_row(r) for r in rows]
+    labels = [_row_label(r) for r in rows]
     groups = [_group_key(r, i) for i, r in enumerate(rows)]
     by_group: dict[str, tuple[str, list[int]]] = {}
     for idx, (label, group) in enumerate(zip(labels, groups)):
@@ -235,7 +258,7 @@ def main(argv=None) -> int:
     leakage_caveat = ""
     if args.test_csv:
         rows = load_rows(args.test_csv)
-        y_true = [label_for_row(r) for r in rows]
+        y_true = [_row_label(r) for r in rows]
         split_note = f"provided held-out test CSV: {args.test_csv}"
     else:
         all_rows = load_rows(args.dataset)

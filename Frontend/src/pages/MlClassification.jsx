@@ -203,8 +203,8 @@ export default function MlClassification() {
     <div className="space-y-3">
       {/* Engine status --------------------------------------------------- */}
       <Panel
-        title="ML engine status"
-        meta={mlStatus?.modelVersion ? `model ${mlStatus.modelVersion}` : "supervised classifier"}
+        title="Detection engine status"
+        meta={mlStatus?.modelVersion ? `model ${mlStatus.modelVersion}` : "flow classifier"}
         actions={
           <div className="flex items-center gap-2">
             <span
@@ -250,7 +250,7 @@ export default function MlClassification() {
         )}
         {engineState === "error" && (
           <p className="text-[11px] leading-5 text-muted">
-            ML is enabled but <strong>no compatible model could be loaded</strong>
+            The flow classifier is enabled but <strong>no compatible model could be loaded</strong>
             {mlStatus?.error ? <> ({mlStatus.error})</> : null}. Check the backend log and
             artifact paths (<span className="font-mono text-[10px]">Backend/detection/ml/</span>),
             then Refresh. Capture and rule-based detection continue normally.
@@ -281,7 +281,7 @@ export default function MlClassification() {
           <AlertIcon size={13} className="mt-[1px] shrink-0 text-red" />
           <span className="min-w-0 flex-1 break-words">
             <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-red">
-              ML status unavailable —{" "}
+              Detection status unavailable —{" "}
             </span>
             {mlError}
           </span>
@@ -400,7 +400,7 @@ export default function MlClassification() {
               <tbody>
                 {mlLoading && !mlClassifications.length && (
                   <tr><td colSpan={8} className="px-3 py-10 text-center">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">Loading ML status…</span>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted">Loading detection status…</span>
                   </td></tr>
                 )}
                 {!mlLoading && !mlClassifications.length && (

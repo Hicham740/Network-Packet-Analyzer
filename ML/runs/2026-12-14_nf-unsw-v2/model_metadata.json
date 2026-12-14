@@ -1,0 +1,352 @@
+{
+  "dataset_name": "NF-UNSW-NB15-v2",
+  "dataset_source": "https://www.cyber.uq.edu.au/project/machine-learning-based-nids-datasets",
+  "dataset_version": "v2 (43 extended NetFlow features; ~2,390,275 flows per official page)",
+  "training_date": "2026-12-14T13:36:58.641924+00:00",
+  "selected_features": [
+    "FLOW_DURATION_MILLISECONDS",
+    "IN_PKTS",
+    "OUT_PKTS",
+    "IN_BYTES",
+    "OUT_BYTES",
+    "TCP_FLAGS",
+    "CLIENT_TCP_FLAGS",
+    "SERVER_TCP_FLAGS",
+    "MIN_TTL",
+    "MAX_TTL",
+    "MIN_IP_PKT_LEN",
+    "MAX_IP_PKT_LEN",
+    "SRC_TO_DST_SECOND_BYTES",
+    "DST_TO_SRC_SECOND_BYTES",
+    "NUM_PKTS_UP_TO_128_BYTES",
+    "NUM_PKTS_128_TO_256_BYTES",
+    "NUM_PKTS_256_TO_512_BYTES",
+    "NUM_PKTS_512_TO_1024_BYTES",
+    "NUM_PKTS_1024_TO_1514_BYTES",
+    "TCP_WIN_MAX_IN",
+    "TCP_WIN_MAX_OUT"
+  ],
+  "feature_order": [
+    "FLOW_DURATION_MILLISECONDS",
+    "IN_PKTS",
+    "OUT_PKTS",
+    "IN_BYTES",
+    "OUT_BYTES",
+    "TCP_FLAGS",
+    "CLIENT_TCP_FLAGS",
+    "SERVER_TCP_FLAGS",
+    "MIN_TTL",
+    "MAX_TTL",
+    "MIN_IP_PKT_LEN",
+    "MAX_IP_PKT_LEN",
+    "SRC_TO_DST_SECOND_BYTES",
+    "DST_TO_SRC_SECOND_BYTES",
+    "NUM_PKTS_UP_TO_128_BYTES",
+    "NUM_PKTS_128_TO_256_BYTES",
+    "NUM_PKTS_256_TO_512_BYTES",
+    "NUM_PKTS_512_TO_1024_BYTES",
+    "NUM_PKTS_1024_TO_1514_BYTES",
+    "TCP_WIN_MAX_IN",
+    "TCP_WIN_MAX_OUT"
+  ],
+  "label_mapping": {
+    "labels": [
+      "Analysis",
+      "Backdoor",
+      "Benign",
+      "DoS",
+      "Exploits",
+      "Fuzzers",
+      "Generic",
+      "Reconnaissance",
+      "Shellcode",
+      "Worms"
+    ],
+    "benign_label": "Benign"
+  },
+  "dataset_rows_loaded": 2390275,
+  "class_distribution_loaded": {
+    "Benign": 63259,
+    "Exploits": 20573,
+    "Fuzzers": 6616,
+    "DoS": 3211,
+    "Generic": 1901,
+    "Reconnaissance": 688,
+    "Analysis": 443,
+    "Shellcode": 292,
+    "Backdoor": 286,
+    "Worms": 63
+  },
+  "rows_with_nonfinite_values": 0,
+  "duplicate_rows_dropped": 2292943,
+  "benign_cap_applied": null,
+  "n_groups": 88676,
+  "split_sizes": {
+    "train": 68136,
+    "validation": 14600,
+    "test": 14596
+  },
+  "training_sample_count": 68136,
+  "timing_seconds": {
+    "dataset_load": 3.1,
+    "preprocessing": 0.2,
+    "candidates": {
+      "random_forest": 2.3,
+      "extra_trees": 1.5,
+      "hist_gradient_boosting": 1.9
+    }
+  },
+  "training_configuration": {
+    "selected_model": "hist_gradient_boosting",
+    "selected_model_params": {
+      "max_iter": 300,
+      "learning_rate": 0.06,
+      "max_leaf_nodes": 63,
+      "max_depth": null,
+      "min_samples_leaf": 20,
+      "max_features": 1.0,
+      "class_weight": null
+    },
+    "candidates_evaluated": [
+      "random_forest",
+      "extra_trees",
+      "hist_gradient_boosting"
+    ],
+    "selection_metric": "validation macro F1",
+    "random_state": 42,
+    "class_weighting": "balanced (HistGradientBoosting via sample_weight)",
+    "preprocessing": "SimpleImputer(median) + RobustScaler, fitted on train only",
+    "split_method": "stratified group split by flow 5-tuple (no group straddles splits)",
+    "rate_features": "SRC/DST_TO_SRC_SECOND_BYTES recomputed canonically from bytes+duration",
+    "rare_classes": "kept, never merged or dropped",
+    "test_split_export": "/home/hicham/.cache/npa/run/test_split.csv"
+  },
+  "threshold_configuration": "backend: below ml_classifier_min_confidence a prediction is 'uncertain', not asserted",
+  "sklearn_version": "1.10.0",
+  "model_version": "classifier_flow_v1",
+  "evaluation_results": {
+    "validation_all_candidates": {
+      "random_forest": {
+        "macro_f1_validation": 0.4367,
+        "weighted_f1_validation": 0.866,
+        "fit_seconds": 2.3
+      },
+      "extra_trees": {
+        "macro_f1_validation": 0.4305,
+        "weighted_f1_validation": 0.8592,
+        "fit_seconds": 1.5
+      },
+      "hist_gradient_boosting": {
+        "macro_f1_validation": 0.4912,
+        "weighted_f1_validation": 0.8569,
+        "fit_seconds": 1.9
+      }
+    },
+    "test_chosen_model": {
+      "accuracy": 0.8319,
+      "macro_f1": 0.4835,
+      "weighted_f1": 0.8591,
+      "benign_fpr": 0.1107,
+      "per_class": {
+        "Analysis": {
+          "precision": 0.1091,
+          "recall": 0.7424,
+          "f1": 0.1903,
+          "support": 66
+        },
+        "Backdoor": {
+          "precision": 0.1667,
+          "recall": 0.6571,
+          "f1": 0.2659,
+          "support": 35
+        },
+        "Benign": {
+          "precision": 0.9988,
+          "recall": 0.8893,
+          "f1": 0.9409,
+          "support": 9487
+        },
+        "DoS": {
+          "precision": 0.3485,
+          "recall": 0.5777,
+          "f1": 0.4348,
+          "support": 476
+        },
+        "Exploits": {
+          "precision": 0.8938,
+          "recall": 0.7232,
+          "f1": 0.7995,
+          "support": 3074
+        },
+        "Fuzzers": {
+          "precision": 0.6009,
+          "recall": 0.8047,
+          "f1": 0.688,
+          "support": 1029
+        },
+        "Generic": {
+          "precision": 0.5175,
+          "recall": 0.7446,
+          "f1": 0.6106,
+          "support": 278
+        },
+        "Reconnaissance": {
+          "precision": 0.2648,
+          "recall": 0.6837,
+          "f1": 0.3818,
+          "support": 98
+        },
+        "Shellcode": {
+          "precision": 0.1189,
+          "recall": 0.6136,
+          "f1": 0.1993,
+          "support": 44
+        },
+        "Worms": {
+          "precision": 0.2143,
+          "recall": 0.6667,
+          "f1": 0.3243,
+          "support": 9
+        }
+      },
+      "confusion_matrix_labels": [
+        "Analysis",
+        "Backdoor",
+        "Benign",
+        "DoS",
+        "Exploits",
+        "Fuzzers",
+        "Generic",
+        "Reconnaissance",
+        "Shellcode",
+        "Worms"
+      ],
+      "confusion_matrix": [
+        [
+          49,
+          6,
+          3,
+          6,
+          2,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          23,
+          0,
+          1,
+          1,
+          0,
+          1,
+          4,
+          5,
+          0
+        ],
+        [
+          296,
+          5,
+          8437,
+          85,
+          126,
+          436,
+          25,
+          47,
+          30,
+          0
+        ],
+        [
+          22,
+          17,
+          0,
+          275,
+          87,
+          18,
+          16,
+          22,
+          13,
+          6
+        ],
+        [
+          75,
+          34,
+          4,
+          385,
+          2223,
+          83,
+          121,
+          82,
+          58,
+          9
+        ],
+        [
+          6,
+          22,
+          2,
+          19,
+          26,
+          828,
+          28,
+          19,
+          76,
+          3
+        ],
+        [
+          0,
+          14,
+          0,
+          18,
+          20,
+          10,
+          207,
+          1,
+          7,
+          1
+        ],
+        [
+          1,
+          12,
+          1,
+          0,
+          0,
+          1,
+          2,
+          67,
+          11,
+          3
+        ],
+        [
+          0,
+          5,
+          0,
+          0,
+          0,
+          2,
+          0,
+          10,
+          27,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          0,
+          2,
+          0,
+          0,
+          1,
+          0,
+          6
+        ]
+      ],
+      "n_samples": 14596,
+      "inference_seconds": 0.045,
+      "inference_ms_per_flow": 0.0031
+    },
+    "selection_note": "candidates and thresholds used validation only; test metrics computed once after selection"
+  }
+}

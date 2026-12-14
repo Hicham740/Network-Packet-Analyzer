@@ -190,10 +190,9 @@ export function CaptureProvider({ children }) {
     statsRef.current = next;
     setStats(next);
 
-    // The backend retains every accepted frame for the session, so the server
-    // buffer matches the statistics total even when packets arrive only over
-    // the WebSocket.
-    setBuffered(next.totalPackets);
+    // ``totalPackets`` is the whole-session count; the server keeps only the
+    // most recent frames in its buffer, so never derive ``buffered`` from it.
+    // Authoritative buffer sizes arrive in status and packet-list metadata.
 
     if (next.totalPackets < previous.totalPackets && !next.series?.length) {
       seriesRef.current = [];

@@ -84,7 +84,21 @@ def _recompute_rate_features(features: dict) -> dict:
     broken precisely on the shortest flows.
     """
 
-    duration_s = max(float(features.get("FLOW_DURATION_MILLISECONDS", 0.0)) / 1000.0, 0.001)
+    import math
+
+    try:
+        duration_ms = float(features.get("FLOW_DURATION_MILLISECONDS", 0.0))
+    except (TypeError, ValueError):
+        duration_ms = 0.0
+    # A missing/infinite duration is treated as a zero-duration flow, exactly
+    # as the notebooks do (duration NaN -> 0 before the 1 ms floor) and as
+    # live single-packet flows behave.  Without this, NaN would propagate
+    # into both rate features and the row would be dropped for a reason the
+    # notebook would not reproduce.
+    if not math.isfinite(duration_ms) or duration_ms < 0:
+        duration_ms = 0.0
+    features["FLOW_DURATION_MILLISECONDS"] = duration_ms
+    duration_s = max(duration_ms / 1000.0, 0.001)
     features["SRC_TO_DST_SECOND_BYTES"] = float(features.get("IN_BYTES", 0.0)) / duration_s
     features["DST_TO_SRC_SECOND_BYTES"] = float(features.get("OUT_BYTES", 0.0)) / duration_s
     return features
@@ -108,30 +122,62 @@ def _group_key(row: dict, fallback_index: int) -> str:
 
 
 def load_labelled_dataset_with_groups(path: str):
-    """Load (vectors, labels, groups, stats); rates recomputed canonically."""
+    """Load (vectors, labels, groups, stats) exactly as the Colab notebook does.
+
+    Notebook 05 replaces ±inf with NaN, recomputes the rate features, drops
+    exact duplicate rows (features + label) and lets the fitted pipeline
+    impute remaining NaN values.  This loader mirrors that sequence so the
+    CLI/evaluation rows match the notebook rows; otherwise the two paths
+    would silently select different splits from the same CSV.
+
+    ``rows_with_nonfinite_values`` counts rows where at least one canonical
+    feature is NaN/inf (imputed later, never silently discarded).
+    """
 
     import math
 
     vectors: list[list[float]] = []
     labels: list[str] = []
     groups: list[str] = []
-    skipped = 0
+    seen: set[tuple] = set()
+    duplicate_rows = 0
+    rows_with_nonfinite = 0
     with open(path, newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
         for index, row in enumerate(reader):
             features = _recompute_rate_features(dataset_row_to_flow_features(row))
-            if not all(math.isfinite(float(v)) for v in features.values()):
-                skipped += 1
+            # ±inf -> NaN, exactly like the notebook (pandas replace), so the
+            # pipeline's median imputer handles it.  Duration was already
+            # normalised to 0 ms before the rate formula.
+            vector = [
+                float(features[name]) if math.isfinite(float(features[name])) else float("nan")
+                for name in FLOW_FEATURE_NAMES
+            ]
+            label = label_for_row(row)
+            if any(not math.isfinite(v) for v in vector):
+                rows_with_nonfinite += 1
+            # NaN-aware duplicate key: exact duplicate rows carry no extra
+            # information and the notebook drops them before splitting.
+            dedupe_key = tuple(None if not math.isfinite(v) else v for v in vector) + (label,)
+            if dedupe_key in seen:
+                duplicate_rows += 1
                 continue
-            vectors.append([float(features[name]) for name in FLOW_FEATURE_NAMES])
-            labels.append(label_for_row(row))
+            seen.add(dedupe_key)
+            vectors.append(vector)
+            labels.append(label)
             groups.append(_group_key(row, index))
 
     distribution: dict[str, int] = {}
     for label in labels:
         distribution[label] = distribution.get(label, 0) + 1
-    stats = {"rows_used": len(labels), "rows_skipped_nonfinite": skipped,
-             "class_distribution": distribution, "n_groups": len(set(groups))}
+    stats = {
+        "rows_used": len(labels),
+        "rows_skipped_nonfinite": 0,  # kept + imputed, matching notebook 05
+        "rows_with_nonfinite_values": rows_with_nonfinite,
+        "duplicate_rows_dropped": duplicate_rows,
+        "class_distribution": distribution,
+        "n_groups": len(set(groups)),
+    }
     return vectors, labels, groups, stats
 
 
@@ -237,29 +283,40 @@ def _balanced_sample_weights(labels: list[str]) -> list[float]:
     return [total / (n_classes * counts[label]) for label in labels]
 
 
-def evaluate_classifier(model, X, y) -> dict:
-    """Full metric bundle for one evaluation split (measured, not claimed)."""
+def evaluate_classifier(model, X, y, labels: list[str] | None = None) -> dict:
+    """Full metric bundle for one evaluation split (measured, not claimed).
 
-    from sklearn.metrics import f1_score, precision_recall_fscore_support
+    ``labels`` (optional) fixes the class order/coverage -- pass every class
+    the model knows so rare classes with zero test support still appear in
+    the report instead of being silently omitted.
+    """
+
+    from sklearn.metrics import (
+        accuracy_score,
+        confusion_matrix,
+        f1_score,
+        precision_recall_fscore_support,
+    )
 
     predictions = model.predict(X)
-    macro_f1 = float(f1_score(y, predictions, average="macro", zero_division=0))
-    weighted_f1 = float(f1_score(y, predictions, average="weighted", zero_division=0))
-    labels = sorted(set(y) | set(predictions))
-    precision, recall, _f1, support = precision_recall_fscore_support(
-        y, predictions, labels=labels, zero_division=0
+    all_labels = list(labels) if labels is not None else sorted(set(y) | set(predictions))
+    macro_f1 = float(f1_score(y, predictions, average="macro", labels=all_labels, zero_division=0))
+    weighted_f1 = float(f1_score(y, predictions, average="weighted", labels=all_labels, zero_division=0))
+    precision, recall, f1s, support = precision_recall_fscore_support(
+        y, predictions, labels=all_labels, zero_division=0
     )
     per_class = {
         label: {
             "precision": round(float(p), 4),
             "recall": round(float(r), 4),
+            "f1": round(float(f), 4),
             "support": int(s),
         }
-        for label, p, r, s in zip(labels, precision, recall, support)
+        for label, p, r, f, s in zip(all_labels, precision, recall, f1s, support)
     }
-    benign = BENIGN_LABEL in labels
+    benign = BENIGN_LABEL in all_labels
     if benign:
-        bi = labels.index(BENIGN_LABEL)
+        bi = all_labels.index(BENIGN_LABEL)
         # FPR = benign rows predicted as any attack / all benign rows.
         benign_total = int(support[bi])
         benign_correct = int(round(float(recall[bi]) * benign_total)) if benign_total else 0
@@ -267,10 +324,13 @@ def evaluate_classifier(model, X, y) -> dict:
     else:
         fpr = 0.0
     return {
+        "accuracy": round(float(accuracy_score(y, predictions)), 4),
         "macro_f1": round(macro_f1, 4),
         "weighted_f1": round(weighted_f1, 4),
         "per_class": per_class,
         "benign_fpr": round(float(fpr), 4),
+        "confusion_matrix_labels": all_labels,
+        "confusion_matrix": confusion_matrix(y, predictions, labels=all_labels).tolist(),
         "n_samples": len(y),
     }
 
@@ -301,7 +361,9 @@ def train_and_export(
     from sklearn.pipeline import Pipeline
     from sklearn.preprocessing import RobustScaler
 
+    load_started = time.perf_counter()
     vectors, labels, groups, load_stats = load_labelled_dataset_with_groups(dataset_path)
+    load_seconds = time.perf_counter() - load_started
     if len(vectors) < 100:
         raise ValueError(
             f"Need at least 100 usable labelled rows to train, got {len(vectors)} from {dataset_path}"
@@ -338,18 +400,25 @@ def train_and_export(
     candidates = _candidate_models(random_state)
     val_results: dict[str, dict] = {}
     fitted: dict[str, object] = {}
+    training_started = time.perf_counter()
     for name, model in candidates.items():
+        candidate_started = time.perf_counter()
         if name == "hist_gradient_boosting":
             model.fit(Xtr, y_train, sample_weight=weights)
         else:
             model.fit(Xtr, y_train)
         fitted[name] = model
-        val_results[name] = evaluate_classifier(model, Xva, y_val)
-        logger.info("candidate %s validation macro-F1=%s", name, val_results[name]["macro_f1"])
+        val_results[name] = evaluate_classifier(model, Xva, y_val, labels=classes_present)
+        val_results[name]["fit_seconds"] = round(time.perf_counter() - candidate_started, 3)
+        logger.info(
+            "candidate %s validation macro-F1=%s (%.1fs)",
+            name, val_results[name]["macro_f1"], val_results[name]["fit_seconds"],
+        )
+    training_seconds = time.perf_counter() - training_started
 
     chosen_name = max(val_results, key=lambda n: val_results[n]["macro_f1"])
     chosen_model = fitted[chosen_name]
-    test_metrics = evaluate_classifier(chosen_model, Xte, y_test)
+    test_metrics = evaluate_classifier(chosen_model, Xte, y_test, labels=classes_present)
 
     os.makedirs(out_dir, exist_ok=True)
     joblib.dump(chosen_model, os.path.join(out_dir, "threat_classifier.joblib"))
@@ -369,6 +438,20 @@ def train_and_export(
 
     import sklearn
 
+    def _key_params(estimator) -> dict:
+        """Small, JSON-safe hyperparameter snapshot for the report."""
+
+        keys = (
+            "n_estimators", "max_iter", "learning_rate", "max_leaf_nodes",
+            "max_depth", "min_samples_leaf", "max_features", "class_weight",
+        )
+        params = getattr(estimator, "get_params", lambda: {})()
+        return {
+            key: params[key]
+            for key in keys
+            if key in params and isinstance(params[key], (str, int, float, bool, type(None)))
+        }
+
     metadata = {
         "dataset_name": "NF-UNSW-NB15-v2",
         "dataset_source": "https://www.cyber.uq.edu.au/project/machine-learning-based-nids-datasets",
@@ -380,12 +463,19 @@ def train_and_export(
         "label_mapping": label_mapping,
         "class_distribution_loaded": load_stats["class_distribution"],
         "rows_skipped_nonfinite": load_stats["rows_skipped_nonfinite"],
+        "rows_with_nonfinite_values": load_stats.get("rows_with_nonfinite_values", 0),
+        "duplicate_rows_dropped": load_stats.get("duplicate_rows_dropped", 0),
         "benign_cap_applied": benign_cap,
         "n_groups": load_stats.get("n_groups"),
         "split_sizes": {"train": len(X_train), "validation": len(X_val), "test": len(X_test)},
         "training_sample_count": len(X_train),
+        "timing_seconds": {
+            "dataset_load": round(load_seconds, 2),
+            "candidate_training": round(training_seconds, 2),
+        },
         "training_configuration": {
             "selected_model": chosen_name,
+            "selected_model_params": _key_params(chosen_model),
             "candidates_evaluated": list(val_results),
             "selection_metric": "validation macro F1",
             "random_state": random_state,
